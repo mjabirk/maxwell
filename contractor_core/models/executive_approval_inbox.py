@@ -1,5 +1,4 @@
 # -*- coding: utf-8 -*-
-from datetime import timedelta
 from odoo import models, fields, api, _
 from odoo.exceptions import UserError
 
@@ -9,6 +8,13 @@ class ContractorApprovalInbox(models.Model):
     _description = 'Unified Executive Approval & Action Inbox'
     _order = 'sla_status desc, submitted_datetime asc, id desc'
 
+    user_id = fields.Many2one(
+        'res.users',
+        string='Recipient User',
+        default=lambda self: self.env.user,
+        index=True,
+        readonly=True,
+    )
     name = fields.Char(string='Document Reference', required=True, readonly=True)
     document_type = fields.Selection([
         ('quotation', 'Quotation'),
@@ -40,7 +46,7 @@ class ContractorApprovalInbox(models.Model):
             return 'on_track'
         now = fields.Datetime.now()
         elapsed_hrs = (now - pending_dt).total_seconds() / 3600.0
-        limit = getattr(company, 'approval_sla_hours', 0) or default_hours
+        limit = getattr(company, 'quote_approval_sla_hours', 0) or default_hours
         if elapsed_hrs >= limit:
             return 'breached'
         if elapsed_hrs >= (limit * 0.75):
@@ -48,18 +54,31 @@ class ContractorApprovalInbox(models.Model):
         return 'on_track'
 
     def action_refresh_inbox(self):
-        """Rebuilds executive approval inbox entries across all Contractor ERP workflow queues."""
-        self.sudo().search([]).unlink()
+        """Rebuilds role-scoped approval inbox entries for the current user across allowed companies."""
+        uid = self.env.user.id
+        user = self.env.user
+        is_md = user.has_group('contractor_core.group_contractor_md')
+        is_mgr = user.has_group('contractor_core.group_contractor_manager')
+        is_pm = user.has_group('contractor_core.group_contractor_project_manager')
+        is_sacc = user.has_group('contractor_core.group_contractor_senior_accountant')
+        company_ids = self.env.companies.ids or [self.env.company.id]
+
+        self.sudo().search([('user_id', '=', uid)]).unlink()
         vals_list = []
 
         # 1. Quotations (sale.order)
         SaleOrder = self.env.get('sale.order')
-        if SaleOrder is not None and 'contractor_quote_state' in SaleOrder._fields:
-            quotes = SaleOrder.sudo().search([('contractor_quote_state', '=', 'submitted')])
+        if (is_mgr or is_md) and SaleOrder is not None and 'contractor_quote_state' in SaleOrder._fields:
+            quotes = SaleOrder.sudo().search([
+                ('contractor_quote_state', '=', 'submitted'),
+                ('company_id', 'in', company_ids),
+            ])
             for q in quotes:
                 pending_dt = getattr(q, 'submitted_date', False) or q.create_date
                 proj = getattr(q, 'project_id', False)
+                sla_limit = getattr(q.company_id, 'quote_approval_sla_hours', 48) or 48
                 vals_list.append({
+                    'user_id': uid,
                     'name': q.name,
                     'document_type': 'quotation',
                     'res_model': 'sale.order',
@@ -70,16 +89,23 @@ class ContractorApprovalInbox(models.Model):
                     'amount': getattr(q, 'proposed_quotation_value', 0.0) or q.amount_total,
                     'state_label': _('Manager Quote Review'),
                     'submitted_datetime': pending_dt,
-                    'sla_status': self._compute_sla_flag(pending_dt, q.company_id, getattr(q.company_id, 'approval_sla_hours', 48) or 48),
+                    'sla_status': self._compute_sla_flag(pending_dt, q.company_id, sla_limit),
                 })
 
         # 2. Variation Orders
         VO = self.env.get('contractor.variation.order')
-        if VO is not None:
-            vos = VO.sudo().search([('state', 'in', ['submitted', 'pending_md_approval'])])
+        if (is_mgr or is_md) and VO is not None:
+            vos = VO.sudo().search([
+                ('state', '=', 'submitted'),
+                ('company_id', 'in', company_ids),
+            ])
             for v in vos:
-                pending_dt = v.write_date or v.create_date
+                needs_md = bool(getattr(v, 'requires_md_approval', False))
+                if needs_md and not is_md:
+                    continue
+                pending_dt = getattr(v, 'submitted_date', False) or v.write_date or v.create_date
                 vals_list.append({
+                    'user_id': uid,
                     'name': v.name,
                     'document_type': 'vo',
                     'res_model': 'contractor.variation.order',
@@ -87,19 +113,24 @@ class ContractorApprovalInbox(models.Model):
                     'project_id': v.project_id.id if getattr(v, 'project_id', False) else False,
                     'partner_id': v.project_id.partner_id.id if getattr(v, 'project_id', False) and v.project_id.partner_id else False,
                     'company_id': v.company_id.id,
-                    'amount': getattr(v, 'proposed_vo_value', 0.0) or getattr(v, 'total_estimated_cost', 0.0),
-                    'state_label': _('MD VO Approval') if v.state == 'pending_md_approval' else _('Manager VO Review'),
+                    'amount': getattr(v, 'total_vo_value', 0.0) or getattr(v, 'total_estimated_cost', 0.0),
+                    'state_label': _('MD VO Approval') if needs_md else _('Manager VO Review'),
                     'submitted_datetime': pending_dt,
                     'sla_status': self._compute_sla_flag(pending_dt, v.company_id, 48),
                 })
 
         # 3. Material Requisitions
         MR = self.env.get('contractor.material.requisition')
-        if MR is not None:
-            mrs = MR.sudo().search([('state', '=', 'submitted')])
+        if (is_mgr or is_md) and MR is not None:
+            mrs = MR.sudo().search([
+                ('state', '=', 'submitted'),
+                ('company_id', 'in', company_ids),
+            ])
             for mr in mrs:
                 pending_dt = getattr(mr, 'submitted_datetime', False) or mr.create_date
+                mr_sla = getattr(mr.company_id, 'mr_escalation_sla_hours', 24) or 24
                 vals_list.append({
+                    'user_id': uid,
                     'name': mr.name,
                     'document_type': 'mr',
                     'res_model': 'contractor.material.requisition',
@@ -110,16 +141,34 @@ class ContractorApprovalInbox(models.Model):
                     'amount': getattr(mr, 'total_estimated_amount', 0.0),
                     'state_label': _('Manager MR Approval'),
                     'submitted_datetime': pending_dt,
-                    'sla_status': self._compute_sla_flag(pending_dt, mr.company_id, getattr(mr.company_id, 'mr_approval_sla_hours', 24) or 24),
+                    'sla_status': self._compute_sla_flag(pending_dt, mr.company_id, mr_sla),
                 })
 
         # 4. Comparative Statements
         CS = self.env.get('contractor.comparative.statement')
-        if CS is not None:
-            css = CS.sudo().search([('state', 'in', ['submitted', 'pending_md_approval'])])
+        if (is_pm or is_mgr or is_md) and CS is not None:
+            css = CS.sudo().search([
+                ('state', '=', 'submitted'),
+                ('company_id', 'in', company_ids),
+            ])
             for c in css:
+                needs_md = bool(getattr(c, 'requires_md_approval', False))
+                tier = getattr(c, 'approval_tier', 'manager')
+                if needs_md:
+                    if not is_md:
+                        continue
+                    label = _('MD Award Approval')
+                elif tier == 'pm':
+                    if not (is_pm or is_mgr or is_md):
+                        continue
+                    label = _('PM Award Review')
+                else:
+                    if not (is_mgr or is_md):
+                        continue
+                    label = _('Manager Award Review')
                 pending_dt = c.write_date or c.create_date
                 vals_list.append({
+                    'user_id': uid,
                     'name': c.name,
                     'document_type': 'cs',
                     'res_model': 'contractor.comparative.statement',
@@ -128,20 +177,26 @@ class ContractorApprovalInbox(models.Model):
                     'partner_id': c.selected_vendor_id.id if getattr(c, 'selected_vendor_id', False) else False,
                     'company_id': c.company_id.id,
                     'amount': getattr(c, 'selected_total_amount', 0.0),
-                    'state_label': _('MD Award Approval') if c.state == 'pending_md_approval' else _('Manager Award Review'),
+                    'state_label': label,
                     'submitted_datetime': pending_dt,
                     'sla_status': self._compute_sla_flag(pending_dt, c.company_id, 24),
                 })
 
         # 5. Purchase Orders (To Approve or MD Sign-off Pending)
         PO = self.env.get('purchase.order')
-        if PO is not None:
-            pos = PO.sudo().search([('state', 'in', ['draft', 'sent', 'to approve'])])
+        if (is_mgr or is_md) and PO is not None:
+            pos = PO.sudo().search([
+                ('state', 'in', ['draft', 'sent', 'to approve']),
+                ('company_id', 'in', company_ids),
+            ])
             for po in pos:
-                needs_md = getattr(po, 'requires_md_approval', False) and not getattr(po, 'md_approved', False)
+                needs_md = bool(getattr(po, 'requires_md_approval', False)) and getattr(po, 'md_approval_state', '') != 'approved'
+                if needs_md and not is_md:
+                    continue
                 if po.state == 'to approve' or needs_md:
                     pending_dt = po.write_date or po.create_date
                     vals_list.append({
+                        'user_id': uid,
                         'name': po.name,
                         'document_type': 'po',
                         'res_model': 'purchase.order',
@@ -157,11 +212,19 @@ class ContractorApprovalInbox(models.Model):
 
         # 6. Payment Maker-Checker Queue
         Payment = self.env.get('account.payment')
-        if Payment is not None and 'payment_workflow_state' in Payment._fields:
-            payments = Payment.sudo().search([('payment_workflow_state', 'in', ['prepared', 'approved'])])
+        if (is_sacc or is_mgr or is_md) and Payment is not None and 'payment_workflow_state' in Payment._fields:
+            payments = Payment.sudo().search([
+                ('payment_workflow_state', 'in', ['prepared', 'approved']),
+                ('company_id', 'in', company_ids),
+            ])
             for pay in payments:
+                if pay.payment_workflow_state == 'prepared' and not (is_mgr or is_md):
+                    continue
+                if pay.payment_workflow_state == 'approved' and not (is_sacc or is_mgr or is_md):
+                    continue
                 pending_dt = getattr(pay, 'preparation_date', False) or pay.write_date or pay.create_date
                 vals_list.append({
+                    'user_id': uid,
                     'name': pay.name or f"PAY/{pay.id}",
                     'document_type': 'payment',
                     'res_model': 'account.payment',
@@ -177,11 +240,17 @@ class ContractorApprovalInbox(models.Model):
 
         # 7. Payroll Runs
         Payroll = self.env.get('contractor.payroll.run')
-        if Payroll is not None:
-            runs = Payroll.sudo().search([('state', 'in', ['hr_prepared', 'accountant_approved'])])
+        if (is_sacc or is_mgr or is_md) and Payroll is not None:
+            runs = Payroll.sudo().search([
+                ('state', 'in', ['hr_prepared', 'accountant_approved']),
+                ('company_id', 'in', company_ids),
+            ])
             for run in runs:
+                if run.state == 'accountant_approved' and not (is_mgr or is_md):
+                    continue
                 pending_dt = run.write_date or run.create_date
                 vals_list.append({
+                    'user_id': uid,
                     'name': run.name,
                     'document_type': 'payroll',
                     'res_model': 'contractor.payroll.run',
@@ -189,7 +258,7 @@ class ContractorApprovalInbox(models.Model):
                     'project_id': False,
                     'partner_id': False,
                     'company_id': run.company_id.id,
-                    'amount': getattr(run, 'total_net_payroll', 0.0) or getattr(run, 'total_gross_payroll', 0.0),
+                    'amount': getattr(run, 'total_net_payable', 0.0) or getattr(run, 'total_net_payroll', 0.0) or getattr(run, 'total_gross_payroll', 0.0),
                     'state_label': _('Accountant Audit') if run.state == 'hr_prepared' else _('Payroll Release Pending'),
                     'submitted_datetime': pending_dt,
                     'sla_status': self._compute_sla_flag(pending_dt, run.company_id, 24),
@@ -197,11 +266,16 @@ class ContractorApprovalInbox(models.Model):
 
         # 8. Period Close
         PeriodClose = self.env.get('contractor.period.close')
-        if PeriodClose is not None:
-            closes = PeriodClose.sudo().search([('state', '=', 'in_review')])
+        if (is_mgr or is_md) and PeriodClose is not None:
+            closes = PeriodClose.sudo().search([
+                ('state', '=', 'in_review'),
+                ('company_id', 'in', company_ids),
+            ])
             for pc in closes:
                 pending_dt = pc.write_date or pc.create_date
+                pct = getattr(pc, 'completion_percentage', 0.0) or 0.0
                 vals_list.append({
+                    'user_id': uid,
                     'name': pc.name,
                     'document_type': 'period_close',
                     'res_model': 'contractor.period.close',
@@ -209,8 +283,8 @@ class ContractorApprovalInbox(models.Model):
                     'project_id': False,
                     'partner_id': False,
                     'company_id': pc.company_id.id,
-                    'amount': getattr(pc, 'completion_percentage', 0.0),
-                    'state_label': _('Period Lock Authorization'),
+                    'amount': 0.0,
+                    'state_label': _('Period Lock Authorization (%.0f%% gates)') % pct,
                     'submitted_datetime': pending_dt,
                     'sla_status': self._compute_sla_flag(pending_dt, pc.company_id, 48),
                 })
@@ -222,7 +296,9 @@ class ContractorApprovalInbox(models.Model):
     @api.model
     def action_open_inbox(self):
         self.action_refresh_inbox()
-        return self.env.ref('contractor_core.action_contractor_approval_inbox').sudo().read()[0]
+        action = self.env.ref('contractor_core.action_contractor_approval_inbox').sudo().read()[0]
+        action['domain'] = [('user_id', '=', self.env.user.id)]
+        return action
 
     def _get_source_record(self):
         self.ensure_one()
@@ -254,19 +330,21 @@ class ContractorApprovalInbox(models.Model):
         if self.res_model == 'sale.order':
             result = rec.action_manager_approve()
         elif self.res_model == 'contractor.variation.order':
-            if rec.state == 'pending_md_approval':
+            if getattr(rec, 'requires_md_approval', False):
                 result = rec.action_md_approve()
             else:
                 result = rec.action_manager_approve()
         elif self.res_model == 'contractor.material.requisition':
             result = rec.action_manager_approve()
         elif self.res_model == 'contractor.comparative.statement':
-            if rec.state == 'pending_md_approval':
+            if getattr(rec, 'requires_md_approval', False):
                 result = rec.action_md_approve()
+            elif getattr(rec, 'approval_tier', '') == 'pm' and not self.env.user.has_group('contractor_core.group_contractor_manager'):
+                result = rec.action_pm_approve()
             else:
                 result = rec.action_manager_approve()
         elif self.res_model == 'purchase.order':
-            if getattr(rec, 'requires_md_approval', False) and not getattr(rec, 'md_approved', False):
+            if getattr(rec, 'requires_md_approval', False) and getattr(rec, 'md_approval_state', '') != 'approved':
                 result = rec.action_md_approve_po()
             elif rec.state == 'to approve':
                 result = rec.button_approve()
@@ -294,11 +372,19 @@ class ContractorApprovalInbox(models.Model):
         """Opens the source model's mandatory reason wizard for decline/return/cancel."""
         self.ensure_one()
         rec = self._get_source_record()
-        for method_name in ('action_decline', 'action_reject', 'action_return_for_correction', 'button_cancel'):
+        for method_name in ('action_decline', 'action_reject_payment', 'action_reject', 'action_manager_return', 'action_return_for_correction', 'button_cancel'):
             if hasattr(rec, method_name):
-                res = getattr(rec, method_name)()
+                res = getattr(rec.with_context(from_approval_inbox=True), method_name)()
                 if isinstance(res, dict):
+                    ctx = dict(res.get('context') or {})
+                    ctx['from_approval_inbox'] = True
+                    res['context'] = ctx
                     return res
         if hasattr(rec, 'action_open_reason_wizard'):
-            return rec.action_open_reason_wizard(action_type='decline', target_state='declined')
+            res = rec.with_context(from_approval_inbox=True).action_open_reason_wizard(action_type='decline', target_state='declined')
+            if isinstance(res, dict):
+                ctx = dict(res.get('context') or {})
+                ctx['from_approval_inbox'] = True
+                res['context'] = ctx
+            return res
         raise UserError(_("No interactive decline or return action available for %s.") % self.name)

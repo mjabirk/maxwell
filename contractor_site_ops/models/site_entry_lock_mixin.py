@@ -2,7 +2,7 @@
 from datetime import datetime, timedelta, time
 from markupsafe import Markup
 from odoo import models, fields, api, _
-from odoo.exceptions import UserError
+from odoo.exceptions import AccessError, UserError
 
 
 class ContractorSiteLockMixin(models.AbstractModel):
@@ -167,7 +167,7 @@ class ContractorSiteLockMixin(models.AbstractModel):
                 callback_method='_callback_late_amendment',
             )
 
-        self.write({
+        self.with_context(bypass_state_lock=True).write({
             'late_amendment_approved': True,
             'late_amendment_approver_id': self.env.user.id,
             'late_amendment_approval_date': fields.Datetime.now(),
@@ -182,7 +182,7 @@ class ContractorSiteLockMixin(models.AbstractModel):
         return True
 
     def _callback_late_amendment(self, reason=None):
-        self.write({
+        self.with_context(bypass_state_lock=True).write({
             'late_amendment_approved': True,
             'late_amendment_reason': reason or getattr(self, 'last_action_reason', _('Late amendment granted by PM.')),
             'late_amendment_approver_id': self.env.user.id,
@@ -196,6 +196,28 @@ class ContractorSiteLockMixin(models.AbstractModel):
                 message_type='notification',
                 subtype_xmlid='mail.mt_note',
             )
+
+    def action_reopen_after_late_amendment(self):
+        """Reopens a non-draft record back to draft once a Late Amendment has been authorized."""
+        self.ensure_one()
+        if not (self.env.su or self.env.user.has_group('contractor_core.group_contractor_project_manager')):
+            raise AccessError(_("Access Denied: Only a Contractor Project Manager can reopen locked site records."))
+        if not self.late_amendment_approved:
+            raise UserError(_("Late Amendment must be authorized before reopening this record to draft."))
+        if 'cost_posting_id' in self._fields and self.cost_posting_id and self.cost_posting_id.state == 'posted':
+            raise UserError(_(
+                "Cannot reopen because Daily Cost Posting '%s' is already posted to the General Ledger. "
+                "Raise a Cost Correction Request instead."
+            ) % self.cost_posting_id.name)
+        if 'state' in self._fields and self.state != 'draft':
+            self.with_context(bypass_state_lock=True).write({'state': 'draft'})
+            if hasattr(self, 'message_post'):
+                self.message_post(
+                    body=Markup(_("<strong>Reopened for Late Amendment:</strong> Reset to Draft by %s.")) % self.env.user.name,
+                    message_type='notification',
+                    subtype_xmlid='mail.mt_note',
+                )
+        return True
 
     def action_request_late_amendment(self):
         """Guided workflow allowing Site Engineers to request PM late amendment authorization on locked records."""
@@ -218,7 +240,7 @@ class ContractorSiteLockMixin(models.AbstractModel):
         """Records the late amendment request and creates a PM follow-up activity/notification."""
         clean_reason = reason or getattr(self, 'last_action_reason', _('Late amendment requested by site team.'))
         for rec in self:
-            rec.write({
+            rec.with_context(bypass_state_lock=True).write({
                 'late_amendment_requested': True,
                 'late_amendment_request_reason': clean_reason,
                 'late_amendment_requester_id': self.env.user.id,

@@ -16,6 +16,11 @@ class ContractorSiteWorkLog(models.Model):
     ]
     _order = 'work_date desc, id desc'
 
+    def _get_state_lock_extra_allowed_fields(self, record):
+        if record.state == 'submitted' and self.env.user.has_group('contractor_core.group_contractor_project_manager'):
+            return ('agreed_unit_rate', 'site_verified_qty')
+        return ()
+
     name = fields.Char(
         string='Work Log Reference',
         required=True,

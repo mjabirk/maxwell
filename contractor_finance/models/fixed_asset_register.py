@@ -243,6 +243,10 @@ class ContractorFixedAsset(models.Model):
     def action_generate_depreciation_schedule(self):
         """Generates periodic monthly depreciation schedule based on selected method."""
         self.ensure_one()
+        if self.state != 'draft':
+            raise UserError(_("Depreciation schedule can only be recomputed while the asset is in Draft status."))
+        if any(self.depreciation_line_ids.mapped('is_posted')):
+            raise UserError(_("Cannot regenerate depreciation schedule because one or more lines are already posted to the General Ledger."))
         if self.useful_life_months <= 0:
             raise UserError(_("Useful life in months must be strictly greater than zero."))
         if self.purchase_value <= self.salvage_value:
@@ -430,6 +434,8 @@ class ContractorFixedAsset(models.Model):
             ('company_ids', 'in', self.company_id.id),
             ('internal_group', 'in', ['expense', 'income']),
         ], limit=1)
+        if not gain_loss_acc:
+            raise UserError(_("No Gain/Loss Expense or Income account configured for company '%s'.") % self.company_id.name)
 
         move_lines = []
         # Remove Accumulated Depreciation (Debit)
@@ -783,6 +789,10 @@ class ContractorAssetVerification(models.Model):
             raise AccessError(_("Access Denied: Only Accounting or Management users can post asset verification adjustments."))
         if self.state != 'approved':
             raise UserError(_("Verification must be approved by management prior to posting GL adjustments."))
+        if self.adjustment_move_id:
+            raise UserError(_("An adjustment journal entry (%s) has already been posted for this verification.") % self.adjustment_move_id.name)
+        if 'contractor.period.close' in self.env:
+            self.env['contractor.period.close']._check_period_not_locked(self.verification_date, self.company_id.id)
 
         disc_lines = self.line_ids.filtered(lambda l: l.discrepancy_type != 'none' and l.adjustment_amount > 0)
         if not disc_lines:
@@ -790,12 +800,26 @@ class ContractorAssetVerification(models.Model):
             return
 
         journal = self.env['account.journal'].search([('type', '=', 'general'), ('company_id', '=', self.company_id.id)], limit=1)
+        if not journal:
+            raise UserError(_("No General Journal found for company '%s'.") % self.company_id.name)
         expense_acc = self.company_id.default_expense_account_id or self.env['account.account'].search([('internal_group', '=', 'expense'), ('company_ids', 'in', self.company_id.ids)], limit=1)
+        if not expense_acc:
+            raise UserError(_("No Impairment / Expense account configured for company '%s'.") % self.company_id.name)
 
         move_lines = []
         for line in disc_lines:
             asset = line.asset_id
-            asset_acc = asset.asset_account_id or asset.accumulated_depreciation_account_id
+            asset._ensure_accounts()
+            asset_acc = (
+                asset.asset_account_id
+                or asset.accumulated_depreciation_account_id
+                or self.env['account.account'].search([
+                    ('account_type', '=', 'asset_fixed'),
+                    ('company_ids', 'in', self.company_id.ids),
+                ], limit=1)
+            )
+            if not asset_acc:
+                raise UserError(_("Fixed Asset '%s' is missing an Asset / Accumulated Depreciation GL account.") % asset.display_name)
             move_lines.append((0, 0, {
                 'name': f"Asset Impairment ({line.discrepancy_type}): {asset.asset_code} - {asset.name}",
                 'account_id': expense_acc.id,
@@ -813,7 +837,7 @@ class ContractorAssetVerification(models.Model):
                 asset.write({'state': 'disposed', 'disposal_reason': _("Written off following physical verification: %s") % (line.notes or '')})
 
         move = self.env['account.move'].create({
-            'journal_id': journal.id if journal else False,
+            'journal_id': journal.id,
             'date': self.verification_date,
             'ref': f"Asset Audit {self.name}",
             'move_type': 'entry',

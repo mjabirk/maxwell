@@ -244,6 +244,24 @@ class ContractorSiteAttendance(models.Model):
             },
         }
 
+    def action_reset_to_draft(self):
+        """Resets a declined attendance sheet back to Draft so the (Project, Date) slot can be revised."""
+        self.ensure_one()
+        self._ensure_state('declined', _("reset attendance sheet to draft"))
+        if not (self.env.su or self.env.user.has_group('contractor_core.group_contractor_site_engineer')):
+            raise AccessError(_("Access Denied: Only Site Engineers or Project Managers can revise declined attendance sheets."))
+        self.with_context(bypass_state_lock=True).write({
+            'state': 'draft',
+            'approver_id': False,
+            'approval_date': False,
+        })
+        self.message_post(
+            body=Markup(_("<strong>Attendance Sheet Reopened to Draft:</strong> Reset by %s for revision.")) % self.env.user.name,
+            message_type='notification',
+            subtype_xmlid='mail.mt_note',
+        )
+        return True
+
     def action_mark_all_present(self):
         """One-tap bulk mark all non-leave operatives on this sheet as Present."""
         self.ensure_one()
@@ -485,7 +503,7 @@ class ContractorSiteAttendanceLine(models.Model):
             calendar = line.project_id.resource_calendar_id
             is_holiday = False
             if calendar:
-                tz = pytz.timezone(calendar.tz or 'UTC')
+                tz = pytz.timezone(getattr(calendar, 'tz', False) or self.env.context.get('tz') or self.env.user.tz or 'UTC')
                 start_dt = tz.localize(datetime.combine(target_date, time.min))
                 end_dt = tz.localize(datetime.combine(target_date, time.max))
                 # Check leaves in calendar

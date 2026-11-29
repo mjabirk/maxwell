@@ -134,6 +134,8 @@ class ContractorSiteVisit(models.Model):
     def action_complete(self):
         """Validates that observations, measurements, photos, and drawings are present before completing."""
         self.ensure_one()
+        if self.state != 'draft':
+            raise UserError(_("Only draft Site Visits can be marked as completed."))
         obs = (self.observations or '').strip()
         meas = (self.measurements or '').strip()
 
@@ -164,7 +166,8 @@ class ContractorSiteVisit(models.Model):
         })
 
         if self.lead_id:
-            self.lead_id.contractor_state = 'site_visit'
+            if self.lead_id.contractor_state in ('open', 'on_hold', False):
+                self.lead_id.contractor_state = 'site_visit'
             self.lead_id.message_post(
                 body=Markup(_(
                     "<strong>Site Visit Completed:</strong> %s conducted by %s.<br/>"

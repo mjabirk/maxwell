@@ -18,11 +18,17 @@ class AccountMoveThreeWayMatch(models.Model):
     is_match_hold = fields.Boolean(
         string='3-Way Match Hold',
         default=False,
+        compute='_compute_three_way_match',
+        store=True,
+        readonly=False,
         tracking=True,
         help='System gate blocking bill posting and payment release while 3-way discrepancy exists.',
     )
     match_exception_reason = fields.Text(
         string='3-Way Match Variance Details',
+        compute='_compute_three_way_match',
+        store=True,
+        readonly=False,
         tracking=True,
     )
     cleared_by_id = fields.Many2one(
@@ -59,18 +65,28 @@ class AccountMoveThreeWayMatch(models.Model):
         copy=False,
     )
 
-    @api.depends('invoice_line_ids.purchase_line_id', 'invoice_line_ids.quantity', 'invoice_line_ids.price_unit')
+    @api.depends(
+        'move_type',
+        'invoice_line_ids.purchase_line_id',
+        'invoice_line_ids.purchase_line_id.qty_received',
+        'invoice_line_ids.purchase_line_id.price_unit',
+        'invoice_line_ids.quantity',
+        'invoice_line_ids.price_unit',
+        'company_id.over_delivery_tolerance_pct',
+    )
     def _compute_three_way_match(self):
         for move in self:
             if move.move_type != 'in_invoice':
                 move.three_way_match_status = 'not_applicable'
                 move.is_match_hold = False
+                move.match_exception_reason = False
                 continue
 
             po_lines = move.invoice_line_ids.mapped('purchase_line_id')
             if not po_lines:
                 move.three_way_match_status = 'not_applicable'
                 move.is_match_hold = False
+                move.match_exception_reason = False
                 continue
 
             if move.three_way_match_status == 'manually_cleared':
@@ -88,12 +104,12 @@ class AccountMoveThreeWayMatch(models.Model):
                 billed_price = line.price_unit
 
                 max_allowed_qty = received_qty * (1.0 + tolerance_pct)
-                if billed_qty > max_allowed_qty:
+                if billed_qty > (max_allowed_qty + 1e-4):
                     mismatches.append(_(
                         "Line '%s': Billed Qty (%.2f) exceeds GRN Received Qty (%.2f) beyond %.1f%% tolerance."
                     ) % (line.name, billed_qty, received_qty, tolerance_pct * 100))
 
-                if billed_price > (po_price * 1.001):  # Allow tiny rounding
+                if billed_price > ((po_price * 1.001) + 1e-4):  # Allow tiny rounding tolerance
                     mismatches.append(_(
                         "Line '%s': Billed Price Unit (%s %.2f) exceeds PO Contracted Price (%s %.2f)."
                     ) % (line.name, line.currency_id.symbol or '', billed_price, line.currency_id.symbol or '', po_price))
@@ -106,6 +122,15 @@ class AccountMoveThreeWayMatch(models.Model):
                 move.three_way_match_status = 'matched'
                 move.is_match_hold = False
                 move.match_exception_reason = False
+
+    def action_recheck_three_way_match(self):
+        """Re-evaluates 3-Way Match (PO vs GRN vs Vendor Bill) and lifts hold if matched."""
+        for move in self:
+            if move.three_way_match_status == 'manually_cleared':
+                move.with_context(skip_match_recheck=True).write({'three_way_match_status': 'not_applicable'})
+            move._compute_three_way_match()
+            move.invoice_line_ids._compute_line_three_way_match()
+        return True
 
     @api.depends('invoice_line_ids.purchase_line_id.order_id', 'partner_id')
     def _compute_vendor_advances(self):
@@ -122,7 +147,7 @@ class AccountMoveThreeWayMatch(models.Model):
                     ('purchase_order_id', 'in', po_orders.ids),
                     ('is_vendor_advance', '=', True),
                     ('vendor_advance_adjusted', '=', False),
-                    ('state', 'in', ['in_process', 'paid']),
+                    ('state', 'in', ['paid', 'reconciled']),
                 ])
                 tot_adv = sum(advances.mapped('amount'))
                 move.open_vendor_advance_amount = tot_adv
@@ -132,19 +157,23 @@ class AccountMoveThreeWayMatch(models.Model):
                 move.has_unadjusted_vendor_advance = False
 
     def action_apply_vendor_advance(self):
-        """Marks open PO vendor mobilization advances as applied/adjusted against this vendor bill."""
+        """Marks open PO vendor mobilization advances as applied/adjusted against this posted vendor bill."""
         self.ensure_one()
         if not (self.env.su or self.env.user.has_group('contractor_core.group_contractor_accountant')):
             raise UserError(_("Access Denied: Only Accounting or Management users can adjust vendor advances."))
         if self.move_type != 'in_invoice':
             raise UserError(_("Vendor advance adjustments apply only to Vendor Bills."))
+        if self.state != 'posted':
+            raise UserError(_("Vendor Bill must be posted before applying and reconciling a vendor advance."))
+        if self.payment_state not in ('not_paid', 'partial'):
+            raise UserError(_("This Vendor Bill has already been paid or settled."))
 
         po_orders = self.invoice_line_ids.mapped('purchase_line_id.order_id')
         domain = [
             ('partner_id', '=', self.partner_id.id),
             ('is_vendor_advance', '=', True),
             ('vendor_advance_adjusted', '=', False),
-            ('state', 'in', ['in_process', 'paid']),
+            ('state', 'in', ['paid', 'reconciled']),
         ]
         if po_orders:
             domain.append(('purchase_order_id', 'in', po_orders.ids))
@@ -154,17 +183,16 @@ class AccountMoveThreeWayMatch(models.Model):
             raise UserError(_("No open unadjusted vendor mobilization advances found for this vendor / PO."))
 
         tot_adv = sum(advances.mapped('amount'))
-        if self.state == 'posted' and self.payment_state in ('not_paid', 'partial'):
-            bill_payable = self.line_ids.filtered(
-                lambda l: not l.reconciled and l.account_id.account_type == 'liability_payable' and l.credit > 0
-            )
-            adv_payable = advances.mapped('move_id.line_ids').filtered(
-                lambda l: not l.reconciled and l.account_id.account_type == 'liability_payable' and l.debit > 0
-            )
-            for b_line in bill_payable:
-                matching = adv_payable.filtered(lambda l: l.account_id == b_line.account_id and not l.reconciled)
-                if matching:
-                    (matching + b_line).reconcile()
+        bill_payable = self.line_ids.filtered(
+            lambda l: not l.reconciled and l.account_id.account_type == 'liability_payable' and l.credit > 0
+        )
+        adv_payable = advances.mapped('move_id.line_ids').filtered(
+            lambda l: not l.reconciled and l.account_id.account_type == 'liability_payable' and l.debit > 0
+        )
+        for b_line in bill_payable:
+            matching = adv_payable.filtered(lambda l: l.account_id == b_line.account_id and not l.reconciled)
+            if matching:
+                (matching + b_line).reconcile()
 
         advances.write({'vendor_advance_adjusted': True})
         self.advance_adjustment_amount = (self.advance_adjustment_amount or 0.0) + tot_adv
@@ -349,6 +377,10 @@ class AccountPaymentMakerChecker(models.Model):
     def action_prepare_payment(self):
         """Step 1: Accountant prepares and certifies payment calculation."""
         self.ensure_one()
+        if self.payment_type != 'outbound':
+            raise UserError(_("The 3-step Maker-Checker workflow applies only to outbound vendor/advance disbursements."))
+        if self.state != 'draft' or self.payment_workflow_state != 'draft':
+            raise UserError(_("Only Draft outbound payments can be prepared in Step 1."))
         if self.amount <= 0:
             raise UserError(_("Payment amount must be strictly greater than zero."))
 
@@ -371,6 +403,8 @@ class AccountPaymentMakerChecker(models.Model):
     def action_approve_payment(self):
         """Step 2: Manager checks and approves payment (Strict Maker != Checker)."""
         self.ensure_one()
+        if self.payment_workflow_state != 'prepared':
+            raise UserError(_("Payment must be in Step 1 (Prepared) before Manager approval."))
         if not self.env.user.has_group('contractor_core.group_contractor_manager'):
             raise UserError(_("Access Denied: Only a Contractor Manager can authorize payments."))
 
@@ -393,6 +427,74 @@ class AccountPaymentMakerChecker(models.Model):
             message_type='notification',
             subtype_xmlid='mail.mt_note',
         )
+
+    def action_reject_payment(self):
+        """Rejects a prepared or approved outbound payment back to maker with mandatory reason."""
+        self.ensure_one()
+        if not (
+            self.env.su
+            or self.env.user.has_group('contractor_core.group_contractor_senior_accountant')
+            or self.env.user.has_group('contractor_core.group_contractor_manager')
+        ):
+            raise UserError(_("Access Denied: Only a Senior Accountant or Contractor Manager can reject outbound payments."))
+        if self.payment_type != 'outbound' or self.payment_workflow_state not in ('prepared', 'approved'):
+            raise UserError(_("Only prepared or approved outbound payments can be rejected."))
+        return {
+            'name': _('Reject Outbound Payment'),
+            'type': 'ir.actions.act_window',
+            'res_model': 'contractor.reason.wizard',
+            'view_mode': 'form',
+            'target': 'new',
+            'context': {
+                'default_res_model': self._name,
+                'default_res_id': self.id,
+                'default_action_type': 'decline',
+                'default_callback_method': '_callback_reject_payment',
+            },
+        }
+
+    def _callback_reject_payment(self, reason=None):
+        clean_reason = (reason or '').strip()
+        if len(clean_reason) < 5:
+            raise UserError(_("A mandatory rejection reason (minimum 5 characters) is required."))
+        self.write({'payment_workflow_state': 'rejected'})
+        self.message_post(
+            body=Markup(_("<strong>Payment Rejected:</strong> Rejected by %s.<br/>Reason: %s")) % (
+                self.env.user.name, clean_reason
+            ),
+            message_type='notification',
+            subtype_xmlid='mail.mt_note',
+        )
+
+    def action_reset_payment_workflow(self):
+        """Reopens a rejected outbound payment workflow back to Draft for correction."""
+        for payment in self:
+            if payment.state != 'draft':
+                raise UserError(_("Only payments in Draft accounting state can reset their workflow."))
+            if payment.payment_workflow_state not in ('rejected', 'prepared', 'approved'):
+                raise UserError(_("Only prepared, approved, or rejected payments can be reset to Draft."))
+        self.write({
+            'payment_workflow_state': 'draft',
+            'prepared_by_id': False,
+            'preparation_date': False,
+            'approved_by_id': False,
+            'approval_date': False,
+            'released_by_id': False,
+            'release_date': False,
+        })
+
+    def action_draft(self):
+        res = super().action_draft()
+        self.write({
+            'payment_workflow_state': 'draft',
+            'prepared_by_id': False,
+            'preparation_date': False,
+            'approved_by_id': False,
+            'approval_date': False,
+            'released_by_id': False,
+            'release_date': False,
+        })
+        return res
 
     def action_release_payment(self):
         """Step 3: Releaser posts GL move and executes fund transfer."""
@@ -420,12 +522,12 @@ class AccountPaymentMakerChecker(models.Model):
         return res
 
     def action_post(self):
-        """Enforces 3-step Maker-Checker before posting."""
+        """Enforces 3-step Maker-Checker before posting outbound disbursements."""
         for payment in self:
-            if payment.payment_workflow_state != 'released':
+            if payment.payment_type == 'outbound' and payment.payment_workflow_state != 'released':
                 raise UserError(_(
                     "3-Step Payment Maker-Checker Hard-Stop:\n\n"
-                    "Payment '%s' cannot be posted directly.\n"
+                    "Outbound Payment '%s' cannot be posted directly.\n"
                     "It must proceed through the 3 mandatory gates:\n"
                     "1. Preparation (Accountant)\n"
                     "2. Approval (Manager, distinct from preparer)\n"

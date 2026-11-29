@@ -18,6 +18,11 @@ class ContractorMaterialRequisition(models.Model):
     ]
     _order = 'create_date desc, id desc'
 
+    def _get_state_lock_extra_allowed_fields(self, record):
+        if record.state == 'approved':
+            return ('preferred_vendor_id',)
+        return ()
+
     name = fields.Char(
         string='MR Number',
         required=True,

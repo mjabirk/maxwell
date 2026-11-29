@@ -23,6 +23,12 @@
                             class="btn-danger"
                             invisible="state != 'submitted'"
                             groups="contractor_core.group_contractor_project_manager"/>
+                    <button name="action_reset_to_draft"
+                            string="Reset to Draft"
+                            type="object"
+                            class="btn-warning"
+                            invisible="state != 'declined'"
+                            groups="contractor_core.group_contractor_site_engineer,contractor_core.group_contractor_project_manager"/>
                     <button name="action_load_scheduled_or_previous_crew"
                             string="Load Scheduled / Previous Crew"
                             type="object"
@@ -32,12 +38,12 @@
                             string="Mark All Present"
                             type="object"
                             class="btn-secondary"
-                            invisible="state not in ('draft', 'submitted')"/>
+                            invisible="state != 'draft'"/>
                     <button name="action_verify_all_ot"
                             string="Verify All OT"
                             type="object"
                             class="btn-secondary"
-                            invisible="state not in ('draft', 'submitted')"/>
+                            invisible="state != 'draft'"/>
                     <button name="action_request_late_amendment"
                             string="Request Late Amendment"
                             type="object"
@@ -48,6 +54,12 @@
                             type="object"
                             class="btn-outline-warning"
                             invisible="not is_entry_locked or late_amendment_approved"
+                            groups="contractor_core.group_contractor_project_manager"/>
+                    <button name="action_reopen_after_late_amendment"
+                            string="Reopen for Late Amendment"
+                            type="object"
+                            class="btn-warning"
+                            invisible="not late_amendment_approved or state in ('draft', 'declined')"
                             groups="contractor_core.group_contractor_project_manager"/>
                     <field name="state" widget="statusbar" statusbar_visible="draft,submitted,pm_approved"/>
                 </header>

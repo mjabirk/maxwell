@@ -19,7 +19,7 @@ class ContractorVariationOrder(models.Model):
 
     def _get_state_lock_extra_allowed_fields(self, record):
         if record.state in ('manager_approved', 'md_approved', 'sent_to_client', 'client_accepted'):
-            return ('client_acceptance_attachment_ids', 'client_acceptance_date')
+            return ('client_acceptance_attachment_ids', 'client_acceptance_date', 'client_acceptance_ref')
         return ()
 
     name = fields.Char(
@@ -243,15 +243,28 @@ class ContractorVariationOrder(models.Model):
             vo.total_misc_cost = misc
             vo.total_estimated_cost = labour + material + legal + misc
 
+    @api.constrains('margin_type', 'margin_percent')
+    def _check_vo_margin_percent_bounds(self):
+        for vo in self:
+            if vo.margin_type == 'percentage' and (vo.margin_percent or 0.0) >= 100.0:
+                raise ValidationError(_("VO Gross Margin (%) must be strictly less than 100%."))
+
     @api.depends('total_estimated_cost', 'margin_type', 'margin_percent', 'margin_amount')
     def _compute_pricing(self):
         for vo in self:
             cost = vo.total_estimated_cost or 0.0
             if vo.margin_type == 'percentage':
                 pct = vo.margin_percent or 0.0
-                m_amt = cost * (pct / 100.0)
+                if pct >= 100.0:
+                    pct = 99.99
+                if cost > 0 and pct >= 0.0:
+                    total_val = cost / (1.0 - (pct / 100.0))
+                    m_amt = total_val - cost
+                else:
+                    m_amt = cost * (pct / 100.0)
+                    total_val = cost + m_amt
                 vo.margin_amount = m_amt
-                vo.total_vo_value = cost + m_amt
+                vo.total_vo_value = total_val
             else:
                 m_amt = vo.margin_amount or 0.0
                 vo.total_vo_value = cost + m_amt

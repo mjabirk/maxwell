@@ -19,7 +19,7 @@ def get_calendar_day_type_and_multiplier(company, target_date, calendar=None):
     # 1. Check for public holidays / leaves in calendar
     is_holiday = False
     if calendar:
-        tz = pytz.timezone(calendar.tz or 'UTC')
+        tz = pytz.timezone(getattr(calendar, 'tz', False) or (company.env.context.get('tz') if company else False) or (company.env.user.tz if company else False) or 'UTC')
         start_dt = tz.localize(datetime.combine(target_date, time.min))
         end_dt = tz.localize(datetime.combine(target_date, time.max))
         leaves = calendar._leave_intervals_batch(start_dt, end_dt)

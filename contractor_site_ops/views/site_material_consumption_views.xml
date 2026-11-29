@@ -29,6 +29,12 @@
                             class="btn-danger"
                             invisible="state not in ('draft', 'submitted', 'reconciled')"
                             groups="contractor_core.group_contractor_project_manager"/>
+                    <button name="action_reset_to_draft"
+                            string="Reset to Draft"
+                            type="object"
+                            class="btn-warning"
+                            invisible="state != 'declined'"
+                            groups="contractor_core.group_contractor_site_engineer,contractor_core.group_contractor_project_manager"/>
                     <button name="action_load_issued_site_materials"
                             string="Load Issued Site Materials"
                             type="object"
@@ -44,6 +50,12 @@
                             type="object"
                             class="btn-outline-warning"
                             invisible="not is_entry_locked or late_amendment_approved"
+                            groups="contractor_core.group_contractor_project_manager"/>
+                    <button name="action_reopen_after_late_amendment"
+                            string="Reopen for Late Amendment"
+                            type="object"
+                            class="btn-warning"
+                            invisible="not late_amendment_approved or state in ('draft', 'declined')"
                             groups="contractor_core.group_contractor_project_manager"/>
                     <field name="state" widget="statusbar" statusbar_visible="draft,submitted,reconciled,pm_approved"/>
                 </header>

@@ -2,6 +2,7 @@
 
 from odoo import models, fields, api, _
 import base64
+import csv
 import time
 import io
 import zipfile
@@ -40,16 +41,17 @@ class SalaryTransferSheet(models.TransientModel):
         readonly=True
     )
 
-    def _generate_sif_for_group(self, sponsor, sponsor_bank_ac, slips, bank_format):
+    def _generate_sif_for_group(self, sponsor, sponsor_bank_ac, slips, bank_format, skipped_employees=None):
         """
         Helper method to generate the SIF file content for a single group of payslips.
         Returns a tuple: (file_name, file_content_bytes)
         """
-        data_lines = []
+        rows = []
 
         # 1. Get Sponsor's Bank and Company Details
         bank_bic = sponsor_bank_ac.bank_bic or 'CONFIG_BIC'
-        bank_acc_number = sponsor_bank_ac.account_number.replace(" ", "") or 'CONFIG_ACC'
+        raw_sponsor_acc = sponsor_bank_ac.account_number or ''
+        bank_acc_number = raw_sponsor_acc.replace(" ", "") or 'CONFIG_ACC'
 
         # Use sponsor's details from hr.wps.sponsor model
         employer_eid = sponsor.employer_eid or ''
@@ -87,14 +89,12 @@ class SalaryTransferSheet(models.TransientModel):
             header_cols_1.append('SIF Version')
             header_data_1.append('01')
 
+        hsb_additional_header = ''
         if bank_format == 'hsb':
-            # Add HSBC specific additional header from hr.wps.sponsor model
-            additional_header = sponsor.additional_header and time.strftime(sponsor.additional_header) or ''
-            if additional_header:
-                data_lines.append(additional_header)
+            hsb_additional_header = sponsor.additional_header and time.strftime(sponsor.additional_header) or ''
 
-        data_lines.append(','.join(header_cols_1))
-        data_lines.append(','.join(header_data_1))
+        rows.append(header_cols_1)
+        rows.append(header_data_1)
 
         # 3. Generate Data Column Header Row
         data_cols = [
@@ -109,51 +109,58 @@ class SalaryTransferSheet(models.TransientModel):
                 'Overtime Allowance', 'Deduction Reason Code', 'Extra Field 1', 'Extra Field 2'
             ])
 
-        data_lines.append(','.join(data_cols))
+        rows.append(data_cols)
 
         # 4. Loop through Slips and Generate Data Rows
+        allowance_codes = {
+            'ALW', 'ACCO', 'FOOD', 'OT', 'BONUS', 'INC', 'TRANS', 'OTHER', 'AIRTKT', 'EOS', 'ELP', 'LP'
+        }
+        deduction_codes = {'DED', 'LOAN'}
         total_rec = 0
         total_amount = 0
         for payslip in slips:
-            if not payslip.employee_id.primary_bank_account_id:
+            emp = payslip.employee_id
+            emp_bank = emp.primary_bank_account_id
+            if not emp_bank or not emp_bank.account_number or not emp_bank.account_number.strip():
+                msg = f"{emp.name} ({sponsor.partner_id.name})"
+                if skipped_employees is not None:
+                    skipped_employees.append(msg)
                 _logger.warning(
-                    f"Skipping employee {payslip.employee_id.name} (in sponsor group {sponsor.partner_id.name}) due to missing bank account."
+                    "Skipping employee %s (in sponsor group %s) due to missing bank account number.",
+                    emp.name, sponsor.partner_id.name,
                 )
                 continue
 
-            if not payslip.employee_id.identification_id:
-                raise UserError(_(f"Please add QID/Identification No for employee {payslip.employee_id.name}."))
+            if not emp.identification_id:
+                raise UserError(_("Please add QID/Identification No for employee %s.") % emp.name)
 
             total_rec += 1
 
-            overtime_hours = 0
-            total_working_days = 0
-            unpaid_leaves = False
-
+            overtime_hours = 0.0
+            total_working_days = 0.0
             for worked_days_line in payslip.worked_days_line_ids:
                 if worked_days_line.code in (
                         'WORK100', 'Business', 'Leave_Reimbursement', 'Sick_Leave', 'Termination', 'Resignation'):
                     total_working_days += worked_days_line.number_of_days
-                else:
-                    unpaid_leaves = True
+                elif worked_days_line.code == 'OT':
+                    overtime_hours += worked_days_line.number_of_hours
 
-            basic = 0
-            allowance = 0
-            deduction = 0
-            Housing_Allowance = 0
-            Food_Allowance = 0
-            Transportation_Allowance = 0
-            Overtime_Allowance = 0
+            basic = 0.0
+            allowance = 0.0
+            deduction = 0.0
+            Housing_Allowance = 0.0
+            Food_Allowance = 0.0
+            Transportation_Allowance = 0.0
+            Overtime_Allowance = 0.0
             Reason_Code = ''
 
             for line in payslip.line_ids:
+                cat_codes = {c.code for c in getattr(line, 'category_ids', self.env['hr.salary.rule.category']) if c.code}
                 if line.code == 'BASIC':
                     basic += line.total
-                elif line.code == 'ALW':
+                elif 'ALW' in cat_codes or line.code in allowance_codes:
                     allowance += line.total
-                elif line.code == 'DED':
-                    deduction += line.total
-                elif line.code == 'LOAN':
+                elif 'DED' in cat_codes or line.code in deduction_codes:
                     deduction += line.total
 
                 if line.code == 'ACCO':
@@ -168,7 +175,7 @@ class SalaryTransferSheet(models.TransientModel):
             net_salary = basic + allowance - deduction
             total_amount += round(net_salary)
 
-            contract_wage = payslip.version_id.wage
+            contract_wage = (payslip.version_id.wage if payslip.version_id else 0.0) or basic
             basic_diff = basic - contract_wage
 
             if deduction:
@@ -179,25 +186,25 @@ class SalaryTransferSheet(models.TransientModel):
             else:
                 allowance += basic_diff
 
-            emp_id = payslip.employee_id.identification_id.strip()
+            emp_id = emp.identification_id.strip()
             emp_qid = emp_id if len(emp_id) == 11 else ''
             emp_visa_id = emp_id if len(emp_id) != 11 else ''
 
-            emp_bank_bic = payslip.employee_id.primary_bank_account_id.bank_bic or ''
-            emp_bank_acc = payslip.employee_id.primary_bank_account_id.account_number.replace(" ", "") or ''
+            emp_bank_bic = emp_bank.bank_bic or ''
+            emp_bank_acc = emp_bank.account_number.replace(" ", "")
 
             data_line_items = [
                 total_rec,
                 emp_qid,
                 emp_visa_id,
-                payslip.employee_id.name,
+                emp.name,
                 emp_bank_bic,
                 emp_bank_acc,
                 'M',
                 int(total_working_days),
                 round(net_salary),
                 round(contract_wage),
-                overtime_hours,
+                round(overtime_hours, 2) if overtime_hours else 0,
                 round(allowance),
                 round(deduction),
                 'Normal Payment' if bank_format == 'hsb' else '',
@@ -206,23 +213,27 @@ class SalaryTransferSheet(models.TransientModel):
 
             if bank_format in ('hsb', 'cbq'):
                 data_line_items.extend([
-                    Housing_Allowance,
-                    Food_Allowance,
-                    Transportation_Allowance,
-                    Overtime_Allowance,
+                    round(Housing_Allowance, 2),
+                    round(Food_Allowance, 2),
+                    round(Transportation_Allowance, 2),
+                    round(Overtime_Allowance, 2),
                     Reason_Code,
                     '',
                     ''
                 ])
 
-            data_lines.append(','.join(map(str, data_line_items)))
+            rows.append(data_line_items)
 
         if total_rec == 0:
-            _logger.info(f"No valid payslips found for sponsor {sponsor.partner_id.name}. No file generated.")
+            _logger.info("No valid payslips found for sponsor %s. No file generated.", sponsor.partner_id.name)
             return None, None
 
-        # 5. Finalize file content
-        data = '\n'.join(data_lines)
+        buf = io.StringIO()
+        if hsb_additional_header:
+            buf.write(hsb_additional_header + '\n')
+        writer = csv.writer(buf, lineterminator='\n')
+        writer.writerows(rows)
+        data = buf.getvalue()
         data = data.replace('__Total_Records__', str(total_rec))
         data = data.replace('__Total_Transfer__', str(total_amount))
 
@@ -278,26 +289,36 @@ class SalaryTransferSheet(models.TransientModel):
             grouped_slips[sponsor].append(slip)
 
         generated_files = []
+        skipped_employees = []
 
         for sponsor, sponsor_slips in grouped_slips.items():
             # Extract the bank_account_id directly from the hr.wps.sponsor record
             sponsor_bank_ac = sponsor.bank_account_id
-            if not sponsor_bank_ac:
+            if not sponsor_bank_ac or not sponsor_bank_ac.account_number:
                 _logger.warning(
-                    f"WPS SIF generation skipped for sponsor {sponsor.partner_id.name} (ID: {sponsor.id}) "
-                    f"due to missing bank account on their WPS Sponsor record."
+                    "WPS SIF generation skipped for sponsor %s (ID: %s) "
+                    "due to missing bank account/account number on their WPS Sponsor record.",
+                    sponsor.partner_id.name, sponsor.id,
                 )
                 continue
 
             file_name, file_content = self._generate_sif_for_group(
-                sponsor, sponsor_bank_ac, sponsor_slips, self.bank_list
+                sponsor, sponsor_bank_ac, sponsor_slips, self.bank_list, skipped_employees=skipped_employees
             )
             if file_name and file_content:
                 generated_files.append((file_name, file_content))
 
         if not generated_files:
+            skip_detail = ""
+            if skipped_employees:
+                skip_detail = _("\nSkipped employees missing bank account numbers: %s") % ", ".join(skipped_employees)
             raise UserError(
-                _("No valid employee payslips or sponsor configurations found. No SIF files were generated."))
+                _("No valid employee payslips or sponsor configurations found. No SIF files were generated.%s") % skip_detail
+            )
+
+        if skipped_employees:
+            _logger.warning("WPS SIF export skipped %d employee(s) with missing bank account numbers: %s",
+                            len(skipped_employees), ", ".join(skipped_employees))
 
         final_filename = ""
         final_b64_content = None

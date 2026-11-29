@@ -196,11 +196,11 @@ class ContractorEmployeeExit(models.Model):
         copy=False,
     )
 
-    @api.depends('employee_id')
+    @api.depends('employee_id', 'employee_id.joining_date', 'employee_id.first_contract_date')
     def _compute_employee_details(self):
         for exit_rec in self:
             if exit_rec.employee_id:
-                exit_rec.join_date = exit_rec.employee_id.create_date.date() if exit_rec.employee_id.create_date else False
+                exit_rec.join_date = exit_rec.employee_id._get_effective_joining_date()
                 exit_rec.basic_salary = exit_rec.employee_id.monthly_basic_salary or 0.0
                 exit_rec.monthly_gross = exit_rec.employee_id.monthly_total_salary or 0.0
             else:
@@ -436,6 +436,48 @@ class ContractorEmployeeExit(models.Model):
         })
         self.message_post(
             body=Markup(_("<strong>Exit Settlement Audited & Approved:</strong> Certified by Senior Accountant %s.")) % self.env.user.name,
+            message_type='notification',
+            subtype_xmlid='mail.mt_note',
+        )
+
+    def _check_reset_or_cancel_rights(self, action_label):
+        allowed_groups = (
+            'contractor_core.group_contractor_hr_officer',
+            'contractor_core.group_contractor_accountant',
+            'contractor_core.group_contractor_senior_accountant',
+            'contractor_core.group_contractor_manager',
+        )
+        if not (self.env.su or any(self.env.user.has_group(g) for g in allowed_groups)):
+            raise AccessError(_("Access Denied: You do not have permission to %s this exit settlement.") % action_label)
+        if self.state == 'released' or self.account_move_id:
+            raise UserError(_("Released exit settlements cannot be reset or cancelled."))
+
+    def action_reset_to_draft(self):
+        """Resets a non-released employee exit settlement back to Draft."""
+        self.ensure_one()
+        self._check_reset_or_cancel_rights('reset')
+        if self.state not in ('hr_prepared', 'accountant_approved', 'cancelled'):
+            raise UserError(_("Only prepared, approved, or cancelled exit settlements can be reset to Draft."))
+        self.write({
+            'state': 'draft',
+            'prepared_by': False,
+            'accountant_id': False,
+        })
+        self.message_post(
+            body=Markup(_("<strong>Exit Settlement Reset to Draft:</strong> Reopened by %s.")) % self.env.user.name,
+            message_type='notification',
+            subtype_xmlid='mail.mt_note',
+        )
+
+    def action_cancel(self):
+        """Cancels a non-released employee exit settlement."""
+        self.ensure_one()
+        self._check_reset_or_cancel_rights('cancel')
+        if self.state not in ('draft', 'hr_prepared', 'accountant_approved'):
+            raise UserError(_("Only non-released exit settlements can be cancelled."))
+        self.write({'state': 'cancelled'})
+        self.message_post(
+            body=Markup(_("<strong>Exit Settlement Cancelled:</strong> Cancelled by %s.")) % self.env.user.name,
             message_type='notification',
             subtype_xmlid='mail.mt_note',
         )

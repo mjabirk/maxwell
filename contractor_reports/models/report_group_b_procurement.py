@@ -543,6 +543,9 @@ class ContractorReportVendorAdvances(models.Model):
                 p.currency_id AS currency_id
             FROM account_payment p
             WHERE p.is_vendor_advance = TRUE
+              AND COALESCE(p.vendor_advance_adjusted, FALSE) = FALSE
+              AND p.state NOT IN ('canceled', 'rejected')
+              AND COALESCE(p.payment_workflow_state, 'draft') != 'rejected'
         )""")
 
 

@@ -97,7 +97,7 @@
                     </group>
 
                     <group string="Scope Narrative">
-                        <field name="scope_description" placeholder="Describe the detailed technical scope, architectural change, or unforeseen site condition..." nolabel="1" colspan="2" readonly="state not in ('draft', 'submitted')"/>
+                        <field name="scope_description" placeholder="Describe the detailed technical scope, architectural change, or unforeseen site condition..." nolabel="1" colspan="2" readonly="state != 'draft'"/>
                     </group>
 
                     <notebook>
@@ -112,9 +112,9 @@
                                 <div class="col-md-3" groups="contractor_core.group_contractor_sales_admin,contractor_core.group_contractor_project_manager,contractor_core.group_contractor_accountant,contractor_core.group_contractor_manager">
                                     <span class="text-muted d-block">Margin Mode / Value</span>
                                     <div class="d-flex align-items-center">
-                                        <field name="margin_type" class="oe_inline me-2" readonly="state not in ('draft', 'submitted')"/>
-                                        <field name="margin_percent" invisible="margin_type != 'percentage'" class="oe_inline" readonly="state not in ('draft', 'submitted')"/>
-                                        <field name="margin_amount" invisible="margin_type != 'fixed'" class="oe_inline" readonly="state not in ('draft', 'submitted')"/>
+                                        <field name="margin_type" class="oe_inline me-2" readonly="state != 'draft'"/>
+                                        <field name="margin_percent" invisible="margin_type != 'percentage'" class="oe_inline" readonly="state != 'draft'"/>
+                                        <field name="margin_amount" invisible="margin_type != 'fixed'" class="oe_inline" readonly="state != 'draft'"/>
                                     </div>
                                 </div>
                                 <div class="col-md-3" groups="contractor_core.group_contractor_sales_admin,contractor_core.group_contractor_project_manager,contractor_core.group_contractor_accountant,contractor_core.group_contractor_manager">
@@ -139,7 +139,7 @@
                                         Subtotal: <field name="total_labour_cost" widget="monetary" options="{'currency_field': 'currency_id'}"/>
                                     </span>
                                 </div>
-                                <field name="est_labour_line_ids" readonly="state not in ('draft', 'submitted')">
+                                <field name="est_labour_line_ids" readonly="state != 'draft'">
                                     <list editable="bottom">
                                         <field name="worker_category"/>
                                         <field name="employee_id" optional="show" options="{'no_create': True, 'no_open': True}" context="{'list_view_ref': 'contractor_core.view_employee_contractor_picker_list'}"/>
@@ -163,7 +163,7 @@
                                         Subtotal: <field name="total_material_cost" widget="monetary" options="{'currency_field': 'currency_id'}"/>
                                     </span>
                                 </div>
-                                <field name="est_material_line_ids" readonly="state not in ('draft', 'submitted')">
+                                <field name="est_material_line_ids" readonly="state != 'draft'">
                                     <list editable="bottom">
                                         <field name="is_new_sku"/>
                                         <field name="product_id" required="not is_new_sku" invisible="is_new_sku"/>
@@ -187,7 +187,7 @@
                                         Subtotal: <field name="total_legal_cost" widget="monetary" options="{'currency_field': 'currency_id'}"/>
                                     </span>
                                 </div>
-                                <field name="est_legal_line_ids" readonly="state not in ('draft', 'submitted')">
+                                <field name="est_legal_line_ids" readonly="state != 'draft'">
                                     <list editable="bottom">
                                         <field name="fee_category"/>
                                         <field name="description"/>
@@ -206,7 +206,7 @@
                                         Subtotal: <field name="total_misc_cost" widget="monetary" options="{'currency_field': 'currency_id'}"/>
                                     </span>
                                 </div>
-                                <field name="est_misc_line_ids" readonly="state not in ('draft', 'submitted')">
+                                <field name="est_misc_line_ids" readonly="state != 'draft'">
                                     <list editable="bottom">
                                         <field name="misc_category"/>
                                         <field name="description"/>

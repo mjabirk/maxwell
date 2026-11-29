@@ -113,12 +113,13 @@ class AccountMoveRPTExtension(models.Model):
         copy=False,
     )
 
-    @api.depends('partner_id')
+    @api.depends('partner_id', 'company_id')
     def _compute_rpt_details(self):
         for move in self:
             if move.partner_id:
                 rpt = self.env['contractor.related.party'].search([
                     ('partner_id', '=', move.partner_id.id),
+                    ('company_id', '=', move.company_id.id),
                     ('active', '=', True),
                 ], limit=1)
                 if rpt:
@@ -128,11 +129,18 @@ class AccountMoveRPTExtension(models.Model):
             move.is_rpt_transaction = False
             move.rpt_id = False
 
+    def _get_rpt_materiality_threshold(self):
+        self.ensure_one()
+        val = self.company_id.rpt_materiality_threshold
+        if val is None or val < 0:
+            return 50000.0
+        return val
+
     def action_approve_rpt(self):
         """Authorizes material RPT transaction."""
         self.ensure_one()
-        threshold = self.company_id.rpt_materiality_threshold or 50000.0
-        amount = abs(self.amount_total)
+        threshold = self._get_rpt_materiality_threshold()
+        amount = abs(self.amount_total_signed or self.amount_total)
         requires_md = amount >= threshold
 
         required_group = 'contractor_core.group_contractor_md' if requires_md else 'contractor_core.group_contractor_manager'
@@ -161,14 +169,15 @@ class AccountMoveRPTExtension(models.Model):
     def action_post(self):
         for move in self:
             if move.is_rpt_transaction:
-                threshold = move.company_id.rpt_materiality_threshold or 10000.0
-                if abs(move.amount_total) >= threshold and not move.rpt_manager_approved:
+                threshold = move._get_rpt_materiality_threshold()
+                amount = abs(move.amount_total_signed or move.amount_total)
+                if amount >= threshold and not move.rpt_manager_approved:
                     raise UserError(_(
                         "Related Party Governance Hard-Stop:\n\n"
                         "Transaction with '%s' is categorized as a Material Related Party Transaction (%s %.2f >= Threshold %s %.2f).\n\n"
                         "Posting is blocked until formal Management / Board RPT Approval is recorded."
                     ) % (
-                        move.partner_id.name, move.currency_id.symbol or '', abs(move.amount_total),
+                        move.partner_id.name, move.currency_id.symbol or '', amount,
                         move.currency_id.symbol or '', threshold
                     ))
                 if not move.is_arms_length:

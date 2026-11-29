@@ -68,6 +68,7 @@
             <xpath expr="//field[@name='partner_ref']" position="after">
                 <field name="is_central_stock_purchase" widget="boolean_toggle" readonly="state in ('purchase', 'done', 'cancel')"/>
                 <field name="project_id" required="not is_central_stock_purchase" readonly="state in ('purchase', 'done', 'cancel') or is_central_stock_purchase"/>
+                <field name="cost_head" readonly="state in ('purchase', 'done', 'cancel')" invisible="is_central_stock_purchase"/>
                 <field name="requisition_id" readonly="state in ('purchase', 'done', 'cancel')" invisible="is_central_stock_purchase"/>
                 <field name="comparative_statement_id" readonly="state in ('purchase', 'done', 'cancel')" invisible="is_central_stock_purchase"/>
                 <field name="requires_md_approval" invisible="1"/>
@@ -76,6 +77,10 @@
                        decoration-success="md_approval_state == 'approved'"
                        decoration-danger="md_approval_state == 'declined'"
                        invisible="not requires_md_approval"/>
+            </xpath>
+
+            <xpath expr="//field[@name='order_line']/list/field[@name='analytic_distribution']" position="after">
+                <field name="cost_head" optional="show"/>
             </xpath>
 
             <!-- Notebook Tab for Emergency Governance & Audit -->

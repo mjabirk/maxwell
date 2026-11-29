@@ -192,6 +192,10 @@
                 <field name="project_id" required="0" readonly="contractor_quote_state in ('converted', 'declined', 'lost', 'cancelled')"/>
                 <field name="parent_quote_id" readonly="1" invisible="not parent_quote_id"/>
             </xpath>
+            <xpath expr="//page[@name='other_information']//field[@name='project_id']" position="attributes">
+                <attribute name="invisible">1</attribute>
+                <attribute name="required">0</attribute>
+            </xpath>
 
             <!-- Lock native SO order_line UI once confirmed, converted, or post-approval -->
             <xpath expr="//page[@name='order_lines']//field[@name='order_line']" position="attributes">
@@ -348,7 +352,6 @@
                             <field name="acceptance_date" readonly="contractor_quote_state == 'converted'"/>
                         </group>
                         <group>
-                            <field name="project_id" readonly="1"/>
                             <field name="project_budget_id" readonly="1"/>
                         </group>
                     </group>
@@ -468,7 +471,6 @@
         <field name="arch" type="xml">
             <xpath expr="//field[@name='partner_id']" position="after">
                 <field name="lead_id"/>
-                <field name="project_id"/>
             </xpath>
             <xpath expr="//filter[@name='activities_upcoming_all']" position="after">
                 <separator/>
@@ -536,6 +538,11 @@
                 No quotations currently open for client follow-up, negotiation, or project conversion!
             </p>
         </field>
+    </record>
+
+    <!-- Unbind ungoverned sale_project Create Project action shortcut -->
+    <record id="sale_project.model_sale_order_action_create_project" model="ir.actions.server">
+        <field name="binding_model_id" eval="False"/>
     </record>
 </odoo>
 

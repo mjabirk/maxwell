@@ -19,7 +19,8 @@
                         string="Schedule Site Visit"
                         class="btn-secondary"
                         context="{'default_lead_id': id, 'default_partner_id': partner_id, 'default_assigned_engineer_id': assigned_engineer_id}"
-                        invisible="contractor_state in ('won', 'lost', 'declined')"/>
+                        invisible="contractor_state in ('won', 'lost', 'declined')"
+                        groups="contractor_core.group_contractor_sales_admin,contractor_core.group_contractor_project_manager,contractor_core.group_contractor_manager"/>
 
                 <button name="action_reopen_lead"
                         type="object"
@@ -32,7 +33,7 @@
                         string="Attest Fresh Cost Review"
                         class="btn-success"
                         invisible="not requires_fresh_cost_review"
-                        groups="contractor_core.group_contractor_manager"/>
+                        groups="contractor_core.group_contractor_sales_admin,contractor_core.group_contractor_site_engineer,contractor_core.group_contractor_manager"/>
 
                 <button name="action_set_on_hold"
                         type="object"
@@ -92,15 +93,19 @@
             </xpath>
 
             <!-- Core Fields Mandatory Enforcement & Grouping -->
-            <xpath expr="//field[@name='partner_id']" position="attributes">
+            <xpath expr="//group[@name='lead_partner']//field[@name='partner_id'][1]" position="attributes">
                 <attribute name="required">1</attribute>
             </xpath>
-            <xpath expr="//field[@name='contact_name']" position="attributes">
+            <xpath expr="//group[@name='lead_partner']//field[@name='partner_id'][2]" position="attributes">
                 <attribute name="required">1</attribute>
+            </xpath>
+            <xpath expr="//page[@name='extra']//field[@name='source_id']" position="attributes">
+                <attribute name="invisible">1</attribute>
             </xpath>
 
             <xpath expr="//group[@name='lead_partner']" position="after">
                 <group string="Contractor Governance &amp; Assignment">
+                    <field name="contact_name" required="1"/>
                     <field name="assigned_manager_id" options="{'no_create': True}"/>
                     <field name="assigned_engineer_id" widget="many2one_avatar_employee" options="{'no_create': True, 'no_open': True}" context="{'list_view_ref': 'contractor_core.view_employee_contractor_picker_list'}"/>
                     <field name="expected_project_type"/>
@@ -164,6 +169,32 @@
                 <filter string="Assigned Estimating Manager" name="group_assigned_manager" domain="[]" context="{'group_by': 'assigned_manager_id'}"/>
             </xpath>
         </field>
+    </record>
+
+    <record id="view_crm_opportunity_filter_inherit_contractor" model="ir.ui.view">
+        <field name="name">crm.lead.search.opportunity.inherit.contractor</field>
+        <field name="model">crm.lead</field>
+        <field name="inherit_id" ref="crm.view_crm_case_opportunities_filter"/>
+        <field name="arch" type="xml">
+            <xpath expr="//filter[@name='assigned_to_me']" position="after">
+                <filter string="Requires Site Visit" name="filter_opp_needs_visit" domain="[('has_completed_site_visit', '=', False), ('contractor_state', 'in', ['open', 'site_visit'])]"/>
+                <filter string="Site Visit Completed" name="filter_opp_visit_done" domain="[('has_completed_site_visit', '=', True)]"/>
+                <filter string="Requires Fresh Cost Review" name="filter_opp_fresh_review" domain="[('requires_fresh_cost_review', '=', True)]"/>
+            </xpath>
+            <xpath expr="//group" position="inside">
+                <filter string="Contractor Pipeline Status" name="group_opp_contractor_state" domain="[]" context="{'group_by': 'contractor_state'}"/>
+                <filter string="Assigned Estimating Manager" name="group_opp_assigned_manager" domain="[]" context="{'group_by': 'assigned_manager_id'}"/>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="action_contractor_crm_leads" model="ir.actions.act_window">
+        <field name="name">Contracting Leads &amp; Inquiries</field>
+        <field name="res_model">crm.lead</field>
+        <field name="view_mode">kanban,list,graph,pivot,form,calendar,activity</field>
+        <field name="domain">[('type', '=', 'opportunity')]</field>
+        <field name="context">{'default_type': 'opportunity'}</field>
+        <field name="search_view_id" ref="crm.view_crm_case_opportunities_filter"/>
     </record>
 
     <!-- Open full expanded Form view and group Kanban by non-draggable contractor_state -->

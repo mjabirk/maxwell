@@ -191,7 +191,7 @@ class ContractorDailyProgressReport(models.Model):
     def _get_previous_working_day(self, target_date, project):
         """Calculates the previous working day based on project calendar or standard working days."""
         calendar = project.resource_calendar_id
-        tz = pytz.timezone(calendar.tz or 'UTC') if calendar else pytz.UTC
+        tz = pytz.timezone(getattr(calendar, 'tz', False) or self.env.context.get('tz') or self.env.user.tz or 'UTC') if calendar else pytz.UTC
 
         curr = target_date - timedelta(days=1)
         for _i in range(14):  # Look back up to 14 days
@@ -208,9 +208,8 @@ class ContractorDailyProgressReport(models.Model):
             curr -= timedelta(days=1)
         return target_date - timedelta(days=1)
 
-    @api.constrains('project_id', 'report_date', 'missing_prior_dpr_override')
     def _check_prior_day_continuity(self):
-        """Hard-Stop: Blocks creation if previous working day DPR is missing without PM override."""
+        """Hard-Stop: Blocks submission if previous working day DPR is missing without PM override."""
         for dpr in self:
             if not dpr.project_id or not dpr.report_date:
                 continue
@@ -235,7 +234,7 @@ class ContractorDailyProgressReport(models.Model):
                     "DPR Continuity Governance Hard-Stop:\n\n"
                     "No submitted or approved DPR exists for Project '%s' on previous working day (%s).\n\n"
                     "Daily Progress Reports must maintain an unbroken daily operational chain.\n"
-                    "Creation is blocked unless a 'Missing Prior DPR Override' is authorized by a Contractor Project Manager."
+                    "Submission is blocked unless a 'Missing Prior DPR Override' is authorized by a Contractor Project Manager."
                 ) % (dpr.project_id.name, prev_working_day))
 
     @api.model_create_multi

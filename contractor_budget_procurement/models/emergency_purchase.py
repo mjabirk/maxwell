@@ -85,7 +85,7 @@ class PurchaseOrderEmergency(models.Model):
             raise UserError(_("A detailed Emergency Justification (minimum 15 characters) is mandatory."))
 
         company = self.company_id or self.env.company
-        cap = company.emergency_po_cap or 5000.0
+        cap = company.emergency_po_cap or 15000.0
         if self.amount_total > cap:
             raise UserError(_(
                 "Emergency Purchase Cap Exceeded Hard-Stop:\n\n"

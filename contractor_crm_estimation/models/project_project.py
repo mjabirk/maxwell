@@ -14,6 +14,9 @@ class ProjectProject(models.Model):
     sale_order_id = fields.Many2one(
         'sale.order',
         string='Original Contract Quotation',
+        related=False,
+        store=True,
+        readonly=False,
         ondelete='set null',
         copy=False,
     )

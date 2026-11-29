@@ -101,7 +101,7 @@ class AccountMoveLineThreeWayMatchUx(models.Model):
 
             tol_pct = ((line.company_id or self.env.company).over_delivery_tolerance_pct or 0.0) / 100.0
             max_allowed_qty = grn_qty * (1.0 + tol_pct)
-            max_allowed_price = po_price * (1.0 + tol_pct)
+            max_allowed_price = po_price * 1.001
 
             qty_var = inv_qty - grn_qty
             price_var = inv_price - po_price

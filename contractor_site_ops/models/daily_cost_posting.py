@@ -403,6 +403,15 @@ class ContractorDailyCostPosting(models.Model):
         # Update Master Budget actuals across all blocks
         self.env['contractor.project.budget']._refresh_project_consumption(self.project_id.id)
 
+        self.message_post(
+            body=Markup(_("<strong>Posted to Budget & Accounts:</strong> Journal Entry <a href='#' data-oe-model='account.move' data-oe-id='%s'>%s</a> created and posted. Master Budget actuals refreshed.")) % (
+                move.id, move.name
+            ),
+            message_type='notification',
+            subtype_xmlid='mail.mt_note',
+        )
+        return True
+
     def action_check_daily_completeness(self):
         """Checks all active projects with an active master budget for unexplained zero activity on cost_date."""
         self.ensure_one()
@@ -451,15 +460,6 @@ class ContractorDailyCostPosting(models.Model):
                 'sticky': bool(missing_projects),
             },
         }
-
-        self.message_post(
-            body=Markup(_("<strong>Posted to Budget & Accounts:</strong> Journal Entry <a href='#' data-oe-model='account.move' data-oe-id='%s'>%s</a> created and posted. Master Budget actuals refreshed.")) % (
-                move.id, move.name
-            ),
-            message_type='notification',
-            subtype_xmlid='mail.mt_note',
-        )
-        return True
 
     def action_flag_correction_to_pm(self):
         """Accountant initiates a formal correction request instead of silently editing site figures."""

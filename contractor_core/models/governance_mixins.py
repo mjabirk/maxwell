@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 import json
 import sys
-from markupsafe import Markup
+from markupsafe import Markup, escape
 from odoo import models, fields, api, _
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.orm.models import MetaModel
@@ -192,7 +192,7 @@ class ContractorVersionMixin(models.AbstractModel):
                     'res_id': version_record.id,
                 })
 
-    def _create_version_snapshot(self, reason, editor_user=None, move_attachments=False):
+    def _create_version_snapshot(self, reason, editor_user=None, move_attachments=False, total_value=None):
         """Serializes current record attributes and child line values into an immutable
         read-only JSON/HTML snapshot record (v1, v2, v3...) without overwriting previous versions.
         """
@@ -202,13 +202,19 @@ class ContractorVersionMixin(models.AbstractModel):
         record_attachments = self._get_record_attachments()
 
         # Extract financial summary values dynamically
-        total_val = (
-            getattr(self, 'proposed_quotation_value', None)
-            or getattr(self, 'amount_total', None)
-            or getattr(self, 'total_value', None)
-            or getattr(self, 'price_total', None)
-            or 0.0
-        )
+        if total_value is not None:
+            total_val = total_value
+        else:
+            total_val = (
+                getattr(self, 'proposed_quotation_value', None)
+                or getattr(self, 'total_vo_value', None)
+                or getattr(self, 'total_revised_budget', None)
+                or getattr(self, 'total_estimated_amount', None)
+                or getattr(self, 'amount_total', None)
+                or getattr(self, 'total_value', None)
+                or getattr(self, 'price_total', None)
+                or 0.0
+            )
         cost_val = (
             getattr(self, 'total_estimated_cost', None)
             or getattr(self, 'total_cost', None)
@@ -250,6 +256,7 @@ class ContractorVersionMixin(models.AbstractModel):
             },
             'fields': {},
             'lines': [],
+            'estimation_blocks': {},
             'attachments': [
                 {'id': a.id, 'name': a.name, 'mimetype': a.mimetype}
                 for a in record_attachments
@@ -274,23 +281,65 @@ class ContractorVersionMixin(models.AbstractModel):
         if lines_rel:
             for line in lines_rel:
                 line_data = {'id': line.id, 'display_name': line.display_name}
-                for l_fname in ('product_id', 'name', 'product_uom_qty', 'quantity', 'price_unit', 'price_subtotal', 'price_total'):
+                for l_fname in ('product_id', 'name', 'product_uom_qty', 'quantity', 'qty', 'price_unit', 'estimated_unit_cost', 'price_subtotal', 'estimated_subtotal', 'price_total'):
                     if l_fname in line._fields:
                         val = getattr(line, l_fname)
                         line_data[l_fname] = val.display_name if hasattr(val, 'display_name') else val
                 snapshot_dict['lines'].append(line_data)
 
-        # Build clean HTML summary table
-        currency_symbol = currency.symbol if currency else ''
+        # Collect 4-block estimation lines if present (Quotations & Variation Orders)
+        for block_field, block_title in (
+            ('est_labour_line_ids', 'Block 1: Labour'),
+            ('est_material_line_ids', 'Block 2: Material'),
+            ('est_legal_line_ids', 'Block 3: Legal & Permits'),
+            ('est_misc_line_ids', 'Block 4: Misc & Indirects'),
+        ):
+            if block_field in sudo_rec._fields and sudo_rec[block_field]:
+                block_items = []
+                for eline in sudo_rec[block_field]:
+                    item_desc = (
+                        getattr(eline, 'item_description', False)
+                        or getattr(eline, 'description', False)
+                        or getattr(eline, 'trade', False)
+                        or eline.display_name
+                    )
+                    eqty = getattr(eline, 'quantity', False) or getattr(eline, 'estimated_hours', False) or 1.0
+                    ecost = (
+                        getattr(eline, 'subtotal_cost', None)
+                        if getattr(eline, 'subtotal_cost', None) is not None
+                        else (getattr(eline, 'estimated_cost', None) or 0.0)
+                    )
+                    block_items.append({
+                        'id': eline.id,
+                        'description': item_desc,
+                        'qty': float(eqty or 0.0),
+                        'cost': float(ecost or 0.0),
+                    })
+                snapshot_dict['estimation_blocks'][block_field] = block_items
+
+        # Build clean HTML summary table (escaping all user-supplied text)
+        currency_symbol = escape(currency.symbol if currency else '')
         html_lines = []
         for l in snapshot_dict['lines']:
-            p_name = l.get('name') or (l.get('product_id') and l['product_id']) or 'Line Item'
-            qty = l.get('product_uom_qty') or l.get('quantity') or 0.0
-            price = l.get('price_unit') or 0.0
-            subtot = l.get('price_subtotal') or l.get('price_total') or 0.0
+            p_name = escape(str(l.get('name') or l.get('product_id') or l.get('display_name') or 'Line Item'))
+            qty = float(l.get('product_uom_qty') or l.get('quantity') or l.get('qty') or 0.0)
+            price = float(l.get('price_unit') or l.get('estimated_unit_cost') or 0.0)
+            subtot = float(l.get('price_subtotal') or l.get('estimated_subtotal') or l.get('price_total') or 0.0)
             html_lines.append(
                 f"<tr><td>{p_name}</td><td class='text-end'>{qty}</td><td class='text-end'>{price:,.2f}</td><td class='text-end'>{subtot:,.2f}</td></tr>"
             )
+
+        for block_field, block_title in (
+            ('est_labour_line_ids', 'Block 1: Labour'),
+            ('est_material_line_ids', 'Block 2: Material'),
+            ('est_legal_line_ids', 'Block 3: Legal & Permits'),
+            ('est_misc_line_ids', 'Block 4: Misc & Indirects'),
+        ):
+            for bi in snapshot_dict['estimation_blocks'].get(block_field, []):
+                bdesc = escape(f"[{block_title}] {bi['description']}")
+                html_lines.append(
+                    f"<tr><td>{bdesc}</td><td class='text-end'>{bi['qty']}</td><td class='text-end'>-</td><td class='text-end'>{bi['cost']:,.2f}</td></tr>"
+                )
 
         lines_table = ""
         if html_lines:
@@ -305,14 +354,17 @@ class ContractorVersionMixin(models.AbstractModel):
             </table>
             """
 
+        safe_editor = escape(editor.name or '')
+        safe_state = escape(str(approval_state))
+        safe_reason = escape(reason or '')
         snapshot_html = f"""
         <div class="contractor-version-card p-3 border rounded">
             <h5>Version Snapshot v{current_v}</h5>
             <div class="row">
                 <div class="col-6">
-                    <p><strong>Editor:</strong> {editor.name}<br/>
+                    <p><strong>Editor:</strong> {safe_editor}<br/>
                     <strong>Date:</strong> {fields.Datetime.now()}<br/>
-                    <strong>State:</strong> <span class="badge bg-secondary">{approval_state}</span></p>
+                    <strong>State:</strong> <span class="badge bg-secondary">{safe_state}</span></p>
                 </div>
                 <div class="col-6 text-end">
                     <p><strong>Total Value:</strong> {currency_symbol} {total_val:,.2f}<br/>
@@ -320,7 +372,7 @@ class ContractorVersionMixin(models.AbstractModel):
                     <strong>Gross Margin:</strong> {margin_val:.2f}%</p>
                 </div>
             </div>
-            <div class="alert alert-info py-2"><strong>Revision Reason:</strong> {reason}</div>
+            <div class="alert alert-info py-2"><strong>Revision Reason:</strong> {safe_reason}</div>
             {lines_table}
         </div>
         """
@@ -439,8 +491,10 @@ class ContractorStateLockMixin(models.AbstractModel):
             'version_number',
             'escalated_to_md', 'escalation_datetime', 'escalation_notified',
             'late_amendment_requested', 'late_amendment_reason',
-            'late_amendment_approved', 'late_amendment_approved_by',
-            'late_amendment_approved_date',
+            'late_amendment_request_reason', 'late_amendment_requester_id',
+            'late_amendment_request_date', 'late_amendment_approved',
+            'late_amendment_approved_by', 'late_amendment_approved_date',
+            'late_amendment_approver_id', 'late_amendment_approval_date',
             'is_entry_locked', 'is_locked',
         }
 

@@ -34,15 +34,15 @@ class ContractorReportProjectProfitability(models.Model):
                 COALESCE(bl.committed_amount, 0.0) AS committed_amount,
                 COALESCE(bl.actual_cost_amount, 0.0) AS actual_cost_amount,
                 COALESCE((
-                    SELECT SUM(m.amount_total)
+                    SELECT SUM(m.amount_untaxed_signed)
                     FROM account_move m
-                    WHERE m.project_id = p.id AND m.move_type = 'out_invoice' AND m.state = 'posted'
+                    WHERE m.project_id = p.id AND m.move_type IN ('out_invoice', 'out_refund') AND m.state = 'posted'
                 ), 0.0) AS billed_amount,
                 ROUND((
                     COALESCE((
-                        SELECT SUM(m.amount_total)
+                        SELECT SUM(m.amount_untaxed_signed)
                         FROM account_move m
-                        WHERE m.project_id = p.id AND m.move_type = 'out_invoice' AND m.state = 'posted'
+                        WHERE m.project_id = p.id AND m.move_type IN ('out_invoice', 'out_refund') AND m.state = 'posted'
                     ), 0.0) - COALESCE(bl.actual_cost_amount, 0.0)
                 )::numeric, 2) AS gross_margin,
                 CASE
@@ -199,6 +199,7 @@ class ContractorReportBankRecStatus(models.Model):
         ('draft', 'Draft Work Sheet'),
         ('submitted', 'Submitted for Review (Maker Done)'),
         ('approved', 'Reconciled & Certified (Checker Done)'),
+        ('rejected', 'Rejected back to Preparer'),
     ], string='Status', readonly=True)
     company_id = fields.Many2one('res.company', string='Company', readonly=True)
     currency_id = fields.Many2one('res.currency', string='Currency', readonly=True)
@@ -220,7 +221,7 @@ class ContractorReportBankRecStatus(models.Model):
                 b.is_balanced AS is_balanced,
                 b.state AS state,
                 b.company_id AS company_id,
-                rc.currency_id AS currency_id
+                COALESCE(b.currency_id, rc.currency_id) AS currency_id
             FROM contractor_bank_reconciliation b
             LEFT JOIN res_company rc ON rc.id = b.company_id
         )""")
@@ -394,7 +395,7 @@ class ContractorReportRPTLog(models.Model):
                 m.is_arms_length AS is_arms_length,
                 m.rpt_manager_approved AS rpt_manager_approved,
                 m.amount_total AS amount_total,
-                m.invoice_date AS invoice_date,
+                COALESCE(m.invoice_date, m.date) AS invoice_date,
                 m.company_id AS company_id,
                 m.currency_id AS currency_id
             FROM account_move m
@@ -729,20 +730,20 @@ class ContractorReportMonthlyFinancialPack(models.Model):
                 COALESCE(pc.completion_percentage, 0.0) AS completion_percentage,
                 COALESCE(pc.all_gates_cleared, FALSE) AS all_gates_cleared,
                 COALESCE((
-                    SELECT SUM(m.amount_total_signed)
+                    SELECT SUM(m.amount_untaxed_signed)
                     FROM account_move m
                     WHERE m.company_id = pc.company_id
-                      AND m.move_type = 'out_invoice'
+                      AND m.move_type IN ('out_invoice', 'out_refund')
                       AND m.state = 'posted'
-                      AND m.invoice_date BETWEEN pc.date_start AND pc.date_end
+                      AND COALESCE(m.invoice_date, m.date) BETWEEN pc.date_start AND pc.date_end
                 ), 0.0) AS invoiced_revenue,
                 COALESCE((
-                    SELECT SUM(ABS(m.amount_total_signed))
+                    SELECT SUM(-m.amount_untaxed_signed)
                     FROM account_move m
                     WHERE m.company_id = pc.company_id
-                      AND m.move_type = 'in_invoice'
+                      AND m.move_type IN ('in_invoice', 'in_refund')
                       AND m.state = 'posted'
-                      AND m.invoice_date BETWEEN pc.date_start AND pc.date_end
+                      AND COALESCE(m.invoice_date, m.date) BETWEEN pc.date_start AND pc.date_end
                 ), 0.0) AS vendor_bills_ap,
                 COALESCE((
                     SELECT SUM(pr.total_net_payable)

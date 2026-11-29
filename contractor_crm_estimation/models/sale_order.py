@@ -335,6 +335,12 @@ class SaleOrder(models.Model):
             order.total_misc_cost = misc
             order.total_estimated_cost = labour + material + legal + misc
 
+    @api.constrains('margin_type', 'contractor_margin_percent')
+    def _check_margin_percent_bounds(self):
+        for order in self:
+            if order.margin_type == 'percentage' and (order.contractor_margin_percent or 0.0) >= 100.0:
+                raise ValidationError(_("Gross Margin (%) must be strictly less than 100%."))
+
     @api.depends('total_estimated_cost', 'margin_type', 'contractor_margin_percent', 'margin_amount')
     def _compute_margin_values(self):
         ctx = self.env.context
@@ -346,10 +352,16 @@ class SaleOrder(models.Model):
             )
             if order.margin_type == 'percentage':
                 pct = order.contractor_margin_percent or 0.0
-                m_amt = cost * (pct / 100.0)
+                if pct >= 100.0:
+                    pct = 99.99
+                if cost > 0 and pct >= 0.0:
+                    proposed = cost / (1.0 - (pct / 100.0))
+                    m_amt = proposed - cost
+                else:
+                    m_amt = cost * (pct / 100.0)
+                    proposed = cost + m_amt
                 if (not is_locked or allow_input_sync) and abs((order.margin_amount or 0.0) - m_amt) > 1e-6:
                     order.margin_amount = m_amt
-                proposed = cost + m_amt
                 order.proposed_quotation_value = proposed
                 order.effective_margin_pct = (m_amt / proposed * 100.0) if proposed > 0 else 0.0
             else:
@@ -567,6 +579,7 @@ class SaleOrder(models.Model):
         self._create_version_snapshot(
             reason=_("Quotation Formal Revision: %s") % clean_reason,
             editor_user=self.env.user,
+            move_attachments=True,
         )
         self.with_context(from_revision_action=True).write({
             'contractor_quote_state': 'draft',
@@ -575,6 +588,17 @@ class SaleOrder(models.Model):
             'last_action_reason': clean_reason,
             'last_action_by_id': self.env.user.id,
             'last_action_date': fields.Datetime.now(),
+            'margin_override_approved': False,
+            'margin_override_reason': False,
+            'margin_override_user_id': False,
+            'margin_override_date': False,
+            'approved_date': False,
+            'submitted_date': False,
+            'client_dispatch_datetime': False,
+            'acceptance_doc_type': False,
+            'acceptance_ref': False,
+            'acceptance_date': False,
+            'acceptance_document_ids': [(5, 0, 0)],
         })
         self.message_post(
             body=Markup(_(
@@ -996,6 +1020,17 @@ class SaleOrder(models.Model):
             order.write({
                 'contractor_quote_state': 'draft',
                 'version_number': new_v,
+                'margin_override_approved': False,
+                'margin_override_reason': False,
+                'margin_override_user_id': False,
+                'margin_override_date': False,
+                'approved_date': False,
+                'submitted_date': False,
+                'client_dispatch_datetime': False,
+                'acceptance_doc_type': False,
+                'acceptance_ref': False,
+                'acceptance_date': False,
+                'acceptance_document_ids': [(5, 0, 0)],
             })
             order.message_post(
                 body=Markup(_(
@@ -1131,9 +1166,14 @@ class SaleOrder(models.Model):
             'project_code': project_code,
             'partner_id': self.partner_id.id,
             'company_id': self.company_id.id,
+            'allow_billable': True,
             'sale_order_id': self.id,
             'baseline_contract_value': self.proposed_quotation_value or self.amount_untaxed,
         }
+        if 'sale_line_id' in self.env['project.project']._fields and self.order_line:
+            project_vals['sale_line_id'] = self.order_line[:1].id
+        if 'reinvoiced_sale_order_id' in self.env['project.project']._fields:
+            project_vals['reinvoiced_sale_order_id'] = self.id
         project = self.env['project.project'].sudo().create(project_vals)
         project._get_or_create_project_analytic_account()
 
@@ -1272,4 +1312,12 @@ class SaleOrder(models.Model):
                     "before generating customer invoices."
                 ) % order.name)
         return super()._create_invoices(final=final, grouped=grouped)
+
+    def action_create_project(self):
+        """Block ungoverned sale_project shortcut so projects always carry Master Budgets & Acceptance docs."""
+        raise UserError(_(
+            "Direct Project Creation Bypass Blocked:\n\n"
+            "Projects must be created through the governed 'Convert to Active Project & Master Budget' workflow "
+            "after Manager Approval and Client Acceptance upload."
+        ))
 

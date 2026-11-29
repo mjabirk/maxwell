@@ -28,7 +28,7 @@
                 <!-- Left: Bill To Box -->
                 <div style="display: table-cell; width: 46%; vertical-align: top; border: 1px solid #444444;">
                     <div style="background-color: #c6c6c6; border-bottom: 1px solid #444444; padding: 4px 8px; font-weight: bold; font-size: 15px; font-family: 'Liberation Serif', 'Nimbus Roman', 'Times New Roman', Times, serif;">
-                        <span>Bill To:</span>
+                        <span t-out="partner_box_label or 'Bill To:'"/>
                     </div>
                     <div style="padding: 6px 8px; min-height: 100px; font-size: 13.5px; line-height: 1.35; font-family: 'Liberation Serif', 'Nimbus Roman', 'Times New Roman', Times, serif;">
                         <t t-if="doc_obj.partner_id">
@@ -67,9 +67,9 @@
                                 <span t-out="doc_date_val"/>
                             </div>
                             <div>
-                                <span style="display: inline-block; width: 120px;">Page No.</span>
+                                <span style="display: inline-block; width: 120px;">Currency</span>
                                 <span style="display: inline-block; width: 14px; text-align: center; font-weight: bold;">:</span>
-                                <span t-out="doc_obj.env.context.get('page_number', 1)"/>
+                                <span t-out="doc_obj.currency_id.name or 'QAR'"/>
                             </div>
                         </div>
                     </div>
@@ -230,7 +230,23 @@
                 <tbody style="border: 0 none !important; border-style: none !important;">
                     <tr style="background-color: #ffffff; height: 24px; border: 0 none !important;">
                         <td style="border: 1px solid #000000 !important; padding: 4px 10px; text-align: right;">
-                            Sub Total <span t-out="doc_obj.currency_id.name or 'QAR'"/>
+                            Untaxed Subtotal <span t-out="doc_obj.currency_id.name or 'QAR'"/>
+                        </td>
+                        <td style="border: 1px solid #000000 !important; padding: 4px 6px; text-align: right;">
+                            <span t-out="doc_obj.amount_untaxed" t-options='{"widget": "float", "precision": 2}'/>
+                        </td>
+                    </tr>
+                    <tr t-if="doc_obj.amount_tax" style="background-color: #ffffff; height: 24px; border: 0 none !important;">
+                        <td style="border: 1px solid #000000 !important; padding: 4px 10px; text-align: right;">
+                            Tax / VAT <span t-out="doc_obj.currency_id.name or 'QAR'"/>
+                        </td>
+                        <td style="border: 1px solid #000000 !important; padding: 4px 6px; text-align: right;">
+                            <span t-out="doc_obj.amount_tax" t-options='{"widget": "float", "precision": 2}'/>
+                        </td>
+                    </tr>
+                    <tr style="background-color: #ffffff; height: 24px; border: 0 none !important;">
+                        <td style="border: 1px solid #000000 !important; padding: 4px 10px; text-align: right; font-weight: bold;">
+                            Total <span t-out="doc_obj.currency_id.name or 'QAR'"/>
                         </td>
                         <td style="border: 1px solid #000000 !important; padding: 4px 6px; text-align: right; font-weight: bold;">
                             <span t-out="doc_obj.amount_total" t-options='{"widget": "float", "precision": 2}'/>
@@ -289,8 +305,8 @@
                     </tbody>
                 </table>
 
-                <!-- 7. BANK TRANSFER DETAILS -->
-                <div style="text-align: center; font-family: 'Liberation Serif', 'Nimbus Roman', 'Times New Roman', Times, serif; font-style: italic; font-size: 13.5px; line-height: 1.4; margin-top: 4px; margin-bottom: 4px; color: #000000;">
+                <!-- 7. BANK TRANSFER DETAILS (Customer-facing payable documents only) -->
+                <div t-if="show_bank_details" style="text-align: center; font-family: 'Liberation Serif', 'Nimbus Roman', 'Times New Roman', Times, serif; font-style: italic; font-size: 13.5px; line-height: 1.4; margin-top: 4px; margin-bottom: 4px; color: #000000;">
                     <div>Account Details for the Payment’s Bank Transfer: -</div>
                     <div style="font-weight: bold;">Maxwell Trading &amp; Contracting WLL</div>
                     <div>Ac No.0252-040550-001, IBAN: QA22 QNBA 0000 0000 0252-040550-001</div>
@@ -302,6 +318,9 @@
 
         <!-- 8. REAL REPEATING PAGE FOOTER (Document Layout Configuration: company.report_footer) -->
         <div class="footer maxwell-report-footer">
+            <div style="text-align: right; font-size: 11px; color: #444444; margin-bottom: 2px; font-family: 'Liberation Serif', 'Nimbus Roman', 'Times New Roman', Times, serif;">
+                Page <span class="page"/> / <span class="topage"/>
+            </div>
             <div class="maxwell-footer-banner" t-out="company._get_maxwell_footer_html()"/>
         </div>
     </template>
@@ -313,10 +332,13 @@
         <t t-set="o" t-value="o.with_context(lang=lang)"/>
         <t t-set="doc_obj" t-value="o"/>
         <t t-set="doc_type" t-value="'invoice'"/>
-        <t t-set="doc_title" t-value="'INVOICE'"/>
-        <t t-set="doc_number_label" t-value="'Invoice Number'"/>
+        <t t-set="is_vendor_doc" t-value="o.move_type in ('in_invoice', 'in_refund')"/>
+        <t t-set="partner_box_label" t-value="'Vendor:' if is_vendor_doc else 'Bill To:'"/>
+        <t t-set="show_bank_details" t-value="o.move_type == 'out_invoice'"/>
+        <t t-set="doc_title" t-value="'CREDIT NOTE' if o.move_type == 'out_refund' else ('VENDOR CREDIT NOTE' if o.move_type == 'in_refund' else ('VENDOR BILL' if o.move_type == 'in_invoice' else 'INVOICE'))"/>
+        <t t-set="doc_number_label" t-value="'Credit Note No.' if o.move_type in ('out_refund', 'in_refund') else ('Bill Number' if o.move_type == 'in_invoice' else 'Invoice Number')"/>
         <t t-set="doc_number_val" t-value="o.name if o.name and o.name != '/' else ''"/>
-        <t t-set="doc_date_label" t-value="'Invoice Date'"/>
+        <t t-set="doc_date_label" t-value="'Credit Note Date' if o.move_type in ('out_refund', 'in_refund') else ('Bill Date' if o.move_type == 'in_invoice' else 'Invoice Date')"/>
         <t t-set="doc_date_val" t-value="o.invoice_date.strftime('%d/%m/%Y') if o.invoice_date else ''"/>
         <t t-set="supplier_vendor_val" t-value="o.supplier_vendor_id or ''"/>
         <t t-set="lpo_ref_val" t-value="o.lpo_reference or o.ref or ''"/>
@@ -346,10 +368,14 @@
         <t t-set="doc" t-value="doc.with_context(lang=doc.partner_id.lang)"/>
         <t t-set="doc_obj" t-value="doc"/>
         <t t-set="doc_type" t-value="'sale'"/>
-        <t t-set="doc_title" t-value="'SALES ORDER'"/>
-        <t t-set="doc_number_label" t-value="'Order Number'"/>
+        <t t-set="is_proforma" t-value="is_pro_forma or env.context.get('proforma')"/>
+        <t t-set="is_quote" t-value="not is_proforma and doc.state in ('draft', 'sent')"/>
+        <t t-set="partner_box_label" t-value="'Bill To:'"/>
+        <t t-set="show_bank_details" t-value="True"/>
+        <t t-set="doc_title" t-value="'PRO-FORMA INVOICE' if is_proforma else ('QUOTATION' if is_quote else 'SALES ORDER')"/>
+        <t t-set="doc_number_label" t-value="'Quotation No.' if is_quote else 'Order Number'"/>
         <t t-set="doc_number_val" t-value="doc.name or ''"/>
-        <t t-set="doc_date_label" t-value="'Order Date'"/>
+        <t t-set="doc_date_label" t-value="'Quotation Date' if is_quote else 'Order Date'"/>
         <t t-set="doc_date_val" t-value="doc.date_order.strftime('%d/%m/%Y') if doc.date_order else ''"/>
         <t t-set="supplier_vendor_val" t-value="doc.supplier_vendor_id or ''"/>
         <t t-set="lpo_ref_val" t-value="doc.lpo_reference or doc.client_order_ref or ''"/>
@@ -383,10 +409,13 @@
         <t t-set="o" t-value="o.with_context(lang=o.partner_id.lang)"/>
         <t t-set="doc_obj" t-value="o"/>
         <t t-set="doc_type" t-value="'purchase'"/>
-        <t t-set="doc_title" t-value="'PURCHASE ORDER'"/>
-        <t t-set="doc_number_label" t-value="'PO Number'"/>
+        <t t-set="is_rfq" t-value="is_rfq_report or o.state in ('draft', 'sent', 'to approve')"/>
+        <t t-set="partner_box_label" t-value="'Vendor:'"/>
+        <t t-set="show_bank_details" t-value="False"/>
+        <t t-set="doc_title" t-value="'REQUEST FOR QUOTATION' if is_rfq else 'PURCHASE ORDER'"/>
+        <t t-set="doc_number_label" t-value="'RFQ Number' if is_rfq else 'PO Number'"/>
         <t t-set="doc_number_val" t-value="o.name or ''"/>
-        <t t-set="doc_date_label" t-value="'PO Date'"/>
+        <t t-set="doc_date_label" t-value="'RFQ Date' if is_rfq else 'PO Date'"/>
         <t t-set="doc_date_val" t-value="(o.date_approve or o.date_order).strftime('%d/%m/%Y') if (o.date_approve or o.date_order) else ''"/>
         <t t-set="supplier_vendor_val" t-value="o.supplier_vendor_id or o.partner_id.ref or ''"/>
         <t t-set="lpo_ref_val" t-value="o.lpo_reference or o.name or ''"/>
@@ -409,6 +438,7 @@
 
     <template id="report_purchasequotation_maxwell_inherit" inherit_id="purchase.report_purchasequotation">
         <xpath expr='//t[@t-call="purchase.report_purchasequotation_document"]' position="replace">
+            <t t-set="is_rfq_report" t-value="True"/>
             <t t-call="maxwell_custom.report_purchaseorder_document_maxwell" t-lang="o.partner_id.lang"/>
         </xpath>
     </template>

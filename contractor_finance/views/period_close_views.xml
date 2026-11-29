@@ -204,12 +204,24 @@
         <field name="arch" type="xml">
             <form string="Audit Query &amp; Adjustment">
                 <header>
+                    <button name="action_mark_responded"
+                            string="Submit Management Response"
+                            type="object"
+                            class="btn btn-primary"
+                            invisible="status != 'open'"
+                            groups="contractor_core.group_contractor_accountant,contractor_core.group_contractor_senior_accountant,contractor_core.group_contractor_manager"/>
                     <button name="action_approve_md"
                             string="MD Authorize Audit Adjustment"
                             type="object"
                             class="btn btn-warning"
                             invisible="not has_audit_adjustment or md_approved"
                             groups="contractor_core.group_contractor_md"/>
+                    <button name="action_close_query"
+                            string="Accept &amp; Close Query"
+                            type="object"
+                            class="btn btn-success"
+                            invisible="status != 'responded'"
+                            groups="contractor_core.group_contractor_senior_accountant,contractor_core.group_contractor_manager"/>
                     <field name="status" widget="statusbar" statusbar_visible="open,responded,closed"/>
                 </header>
                 <sheet>

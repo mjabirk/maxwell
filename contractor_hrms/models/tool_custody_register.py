@@ -229,6 +229,42 @@ class ContractorToolAsset(models.Model):
                 subtype_xmlid='mail.mt_note',
             )
 
+    def action_complete_repair(self):
+        """Returns a repaired tool asset back into Central/Site Store with Good condition."""
+        self.ensure_one()
+        allowed_groups = (
+            'contractor_core.group_contractor_storekeeper',
+            'contractor_core.group_contractor_project_manager',
+            'contractor_core.group_contractor_manager',
+        )
+        if not (self.env.su or any(self.env.user.has_group(g) for g in allowed_groups)):
+            raise AccessError(_("Access Denied: Only Storekeepers, Project Managers, or Managers can complete tool repair."))
+        if self.status != 'under_repair':
+            raise UserError(_("Only tools with 'Under Repair' status can be returned to Store as repaired."))
+        self.write({
+            'status': 'in_store',
+            'condition': 'good',
+        })
+        self.message_post(
+            body=Markup(_("<strong>Repair Completed:</strong> Returned to store in Good / Operational condition by %s.")) % self.env.user.name,
+            message_type='notification',
+            subtype_xmlid='mail.mt_note',
+        )
+
+    def action_write_off(self):
+        """Scraps/writes off an unserviceable tool that is currently in store or under repair."""
+        self.ensure_one()
+        if not (self.env.su or self.env.user.has_group('contractor_core.group_contractor_manager')):
+            raise AccessError(_("Access Denied: Only a Contractor Manager can write off or scrap a tool asset."))
+        if self.status not in ('in_store', 'under_repair'):
+            raise UserError(_("Only tools currently in store or under repair (not assigned in field custody) can be written off."))
+        self.write({'status': 'written_off'})
+        self.message_post(
+            body=Markup(_("<strong>Tool Asset Written Off:</strong> Scrapped / written off by %s.")) % self.env.user.name,
+            message_type='notification',
+            subtype_xmlid='mail.mt_note',
+        )
+
     def action_book_employee_deduction(self, amount, reason):
         """Books damage/loss liability on employee for payroll or exit settlement recovery."""
         self.ensure_one()

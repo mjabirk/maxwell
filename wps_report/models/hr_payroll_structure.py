@@ -21,6 +21,7 @@ class HrPayrollStructure(models.Model):
             return False
         account = self.env['account.account'].search([
             ('code', '=like', f'{code_prefix}%'),
+            ('company_ids', 'in', self.env.company.ids),
         ], limit=1)
         return account.id if account else False
 
@@ -202,10 +203,11 @@ result = round((tot_days) and contract.food_allowance * proration_factor or 0)""
             sequence=40,
             category_id=cat_alw_id,
             condition_select='python',
-            condition_python="""overtime_lines = employee.overtime_line_ids.search([
+            condition_python="""date_to_end = f"{payslip.date_to} 23:59:59" if payslip.date_to else False
+overtime_lines = employee.overtime_line_ids.search([
     ('employee_id', '=', employee.id),
     ('date_from', '>=', payslip.date_from),
-    ('date_from', '<=', payslip.date_to),
+    ('date_from', '<=', date_to_end),
     ('type', '=', 'overtime'),
     ('state', '=', 'approved'),
 ]) if 'overtime_line_ids' in employee._fields else []
@@ -222,10 +224,11 @@ result = bool(worked_days.get("OT") or (inputs.get("OT") and inputs["OT"].amount
 WORKING_TIME = 8
 contract = localdict.get('contract') or version
 rate = contract.wage / DAYS_PER_MONTH / WORKING_TIME
+date_to_end = f"{payslip.date_to} 23:59:59" if payslip.date_to else False
 overtime_lines = employee.overtime_line_ids.search([
     ('employee_id', '=', employee.id),
     ('date_from', '>=', payslip.date_from),
-    ('date_from', '<=', payslip.date_to),
+    ('date_from', '<=', date_to_end),
     ('type', '=', 'overtime'),
     ('state', '=', 'approved'),
 ]) if 'overtime_line_ids' in employee._fields else []
@@ -251,10 +254,11 @@ result = round(ot_hours * rate + (inputs.get("OT") and inputs["OT"].amount or 0)
             credit_code='405',
             debit_code='617',
             partner_id=partner_salary_id,
-            amount_python_compute="""overtime_lines = employee.overtime_line_ids.search([
+            amount_python_compute="""date_to_end = f"{payslip.date_to} 23:59:59" if payslip.date_to else False
+overtime_lines = employee.overtime_line_ids.search([
     ('employee_id', '=', employee.id),
     ('date_from', '>=', payslip.date_from),
-    ('date_from', '<=', payslip.date_to),
+    ('date_from', '<=', date_to_end),
     ('type', '=', 'bonus'),
     ('state', '=', 'approved'),
 ]) if 'overtime_line_ids' in employee._fields else []
@@ -287,10 +291,11 @@ if 'x_productivity_ids' in employee._fields:
         result += incentive.x_amount if 'x_amount' in incentive._fields else 0
 
 if 'overtime_line_ids' in employee._fields:
+    date_to_end = f"{payslip.date_to} 23:59:59" if payslip.date_to else False
     overtime_lines = employee.overtime_line_ids.search([
         ('employee_id', '=', employee.id),
         ('date_from', '>=', payslip.date_from),
-        ('date_from', '<=', payslip.date_to),
+        ('date_from', '<=', date_to_end),
         ('type', '=', 'productivity'),
         ('state', '=', 'approved'),
     ])
@@ -501,10 +506,11 @@ else:
             sequence=100,
             category_id=cat_ded_id,
             condition_select='python',
-            condition_python="""ot_count = len(employee.overtime_line_ids.search([
+            condition_python="""date_to_end = f"{payslip.date_to} 23:59:59" if payslip.date_to else False
+ot_count = len(employee.overtime_line_ids.search([
     ('employee_id', '=', employee.id),
     ('date_from', '>=', payslip.date_from),
-    ('date_from', '<=', payslip.date_to),
+    ('date_from', '<=', date_to_end),
     ('type', '=', 'deduction'),
     ('state', '=', 'approved'),
     ('ot_amount', '<', 0),
@@ -516,10 +522,11 @@ result = bool(ot_count or inputs.get("DED"))""",
             debit_code='405',
             partner_id=partner_salary_id,
             amount_python_compute="""result = 0
+date_to_end = f"{payslip.date_to} 23:59:59" if payslip.date_to else False
 overtime_line_ids = employee.overtime_line_ids.search([
     ('employee_id', '=', employee.id),
     ('date_from', '>=', payslip.date_from),
-    ('date_from', '<=', payslip.date_to),
+    ('date_from', '<=', date_to_end),
     ('type', '=', 'deduction'),
     ('state', '=', 'approved'),
     ('ot_amount', '<', 0),

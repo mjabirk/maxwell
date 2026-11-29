@@ -35,9 +35,20 @@ class ContractorBankReconciliation(models.Model):
     currency_id = fields.Many2one(
         'res.currency',
         string='Currency',
-        related='journal_id.currency_id',
+        compute='_compute_currency_id',
+        store=True,
         readonly=True,
     )
+
+    @api.depends('journal_id', 'journal_id.currency_id', 'company_id', 'company_id.currency_id')
+    def _compute_currency_id(self):
+        for rec in self:
+            rec.currency_id = (
+                rec.journal_id.currency_id
+                or rec.journal_id.company_id.currency_id
+                or rec.company_id.currency_id
+                or self.env.company.currency_id
+            )
     statement_date = fields.Date(
         string='Bank Statement Cutoff Date',
         default=fields.Date.context_today,
@@ -177,8 +188,8 @@ class ContractorBankReconciliation(models.Model):
         payments = self.env['account.payment'].search([
             ('journal_id', '=', self.journal_id.id),
             ('date', '<=', self.statement_date),
-            ('state', '=', 'posted'),
-            ('is_reconciled', '=', False),
+            ('state', 'in', ['paid', 'reconciled']),
+            ('is_matched', '=', False),
         ])
 
         lines = []
@@ -187,7 +198,7 @@ class ContractorBankReconciliation(models.Model):
                 'payment_id': p.id,
                 'date': p.date,
                 'partner_id': p.partner_id.id,
-                'ref': p.ref or p.name,
+                'ref': p.memo or p.name,
                 'payment_type': p.payment_type,
                 'amount': p.amount,
                 'is_matched': False,
@@ -253,6 +264,24 @@ class ContractorBankReconciliation(models.Model):
         self.write({'state': 'rejected'})
         self.message_post(
             body=Markup(_("<strong>Reconciliation Rejected:</strong> Returned to preparer for corrections.")),
+            message_type='notification',
+            subtype_xmlid='mail.mt_note',
+        )
+
+    def action_reset_to_draft(self):
+        """Returns a rejected bank reconciliation to Draft so the maker can amend and resubmit."""
+        self.ensure_one()
+        if not (
+            self.env.su
+            or self.env.user.has_group('contractor_core.group_contractor_accountant')
+            or self.env.user.has_group('contractor_core.group_contractor_senior_accountant')
+        ):
+            raise AccessError(_("Access Denied: Only Accountants can reset a rejected bank reconciliation."))
+        if self.state != 'rejected':
+            raise UserError(_("Only rejected bank reconciliations can be reset to Draft."))
+        self.write({'state': 'draft'})
+        self.message_post(
+            body=Markup(_("<strong>Reconciliation Reset to Draft:</strong> Reopened by %s for correction.")) % self.env.user.name,
             message_type='notification',
             subtype_xmlid='mail.mt_note',
         )

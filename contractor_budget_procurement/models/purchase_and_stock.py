@@ -19,17 +19,22 @@ class PurchaseOrder(models.Model):
     requisition_id = fields.Many2one(
         'contractor.material.requisition',
         string='Material Requisition',
-        readonly=True,
         copy=False,
         index=True,
     )
     comparative_statement_id = fields.Many2one(
         'contractor.comparative.statement',
         string='Comparative Statement',
-        readonly=True,
         copy=False,
         index=True,
     )
+    cost_head = fields.Selection([
+        ('labour', 'Labour Cost (Block 1)'),
+        ('material', 'Material Cost (Block 2)'),
+        ('legal', 'Legal & Permits (Block 3)'),
+        ('misc', 'Miscellaneous & Indirects (Block 4)'),
+        ('subcontractor', 'Subcontractor Package'),
+    ], string='Default Budget Cost Head', default='material', required=True, tracking=True)
     requires_md_approval = fields.Boolean(
         string='Requires Managing Director Approval',
         compute='_compute_po_approvals',
@@ -211,20 +216,31 @@ class PurchaseOrder(models.Model):
 
             # 3. Budget Check (avoid double-counting commitment already reserved by source MR)
             if order.project_id and not is_central:
-                req_amt = order.amount_total
+                head_totals = {}
+                for pl in order.order_line.filtered(lambda l: not l.display_type):
+                    head = pl.cost_head or order.cost_head or 'material'
+                    head_totals[head] = head_totals.get(head, 0.0) + (pl.price_total or pl.price_subtotal or 0.0)
+                if not head_totals:
+                    head_totals[order.cost_head or 'material'] = order.amount_total or 0.0
+
+                mr_offset_remaining = 0.0
                 if order.requisition_id and order.requisition_id.state in ('approved', 'cs_in_progress', 'po_created'):
                     has_prior_confirmed_po = any(
                         p.id != order.id and p.state in ('purchase', 'done')
                         for p in order.requisition_id.purchase_order_ids
                     )
                     if not has_prior_confirmed_po:
-                        req_amt = max(req_amt - (order.requisition_id.total_estimated_amount or 0.0), 0.0)
-                if req_amt > 0:
-                    self.env['contractor.project.budget'].check_budget_availability(
-                        project_id=order.project_id.id,
-                        cost_head='material',
-                        requested_amount=req_amt,
-                    )
+                        mr_offset_remaining = order.requisition_id.total_estimated_amount or 0.0
+
+                for head, req_amt in head_totals.items():
+                    if head == 'material' and mr_offset_remaining > 0.0:
+                        req_amt = max(req_amt - mr_offset_remaining, 0.0)
+                    if req_amt > 0:
+                        self.env['contractor.project.budget'].check_budget_availability(
+                            project_id=order.project_id.id,
+                            cost_head=head,
+                            requested_amount=req_amt,
+                        )
 
         res = super().button_confirm()
         project_ids = [p.id for p in self.mapped('project_id') if p]
@@ -264,6 +280,12 @@ class PurchaseOrder(models.Model):
         copy=False,
     )
 
+    @api.onchange('cost_head')
+    def _onchange_cost_head_lines(self):
+        for line in self.order_line:
+            if not line.display_type and not line.cost_head:
+                line.cost_head = self.cost_head or 'material'
+
     _PO_COMMERCIAL_LOCKED_FIELDS = {
         'order_line',
         'partner_id',
@@ -272,6 +294,7 @@ class PurchaseOrder(models.Model):
         'fiscal_position_id',
         'payment_term_id',
         'project_id',
+        'cost_head',
         'is_central_stock_purchase',
         'picking_type_id',
         'company_id',
@@ -432,6 +455,14 @@ class PurchaseOrder(models.Model):
 class PurchaseOrderLine(models.Model):
     _inherit = 'purchase.order.line'
 
+    cost_head = fields.Selection([
+        ('labour', 'Labour Cost (Block 1)'),
+        ('material', 'Material Cost (Block 2)'),
+        ('legal', 'Legal & Permits (Block 3)'),
+        ('misc', 'Miscellaneous & Indirects (Block 4)'),
+        ('subcontractor', 'Subcontractor Package'),
+    ], string='Budget Cost Head', default='material')
+
     _PO_LINE_COMMERCIAL_FIELDS = {
         'order_id',
         'product_id',
@@ -444,6 +475,7 @@ class PurchaseOrderLine(models.Model):
         'discount',
         'tax_ids',
         'taxes_id',
+        'cost_head',
         'display_type',
     }
 
@@ -460,8 +492,14 @@ class PurchaseOrderLine(models.Model):
     @api.model_create_multi
     def create(self, vals_list):
         order_ids = {v['order_id'] for v in vals_list if v.get('order_id')}
+        order_map = {}
         if order_ids:
-            self._check_parent_po_lock(self.env['purchase.order'].browse(list(order_ids)), _("add"))
+            orders = self.env['purchase.order'].browse(list(order_ids))
+            self._check_parent_po_lock(orders, _("add"))
+            order_map = {po.id: po.cost_head or 'material' for po in orders}
+        for vals in vals_list:
+            if not vals.get('cost_head') and vals.get('order_id') in order_map:
+                vals['cost_head'] = order_map[vals['order_id']]
         return super().create(vals_list)
 
     def write(self, vals):
@@ -475,6 +513,11 @@ class PurchaseOrderLine(models.Model):
     def unlink(self):
         self._check_parent_po_lock(self.mapped('order_id'), _("delete"))
         return super().unlink()
+
+    def _prepare_account_move_line(self, move=False):
+        res = super()._prepare_account_move_line(move=move)
+        res['cost_head'] = self.cost_head or self.order_id.cost_head or 'material'
+        return res
 
     def _prepare_stock_move_vals(self, picking, price_unit, product_uom_qty, product_uom):
         vals = super()._prepare_stock_move_vals(picking, price_unit, product_uom_qty, product_uom)
@@ -960,6 +1003,11 @@ class ContractorLeftoverDisposition(models.Model):
         dest_location = False
         if self.disposition_type == 'return_to_store' and self.target_warehouse_id:
             dest_location = self.target_warehouse_id.lot_stock_id
+        elif self.disposition_type == 'transfer_to_project' and self.target_project_id:
+            dest_location = self.env['stock.location'].search([
+                ('usage', '=', 'internal'),
+                ('project_id', '=', self.target_project_id.id),
+            ], limit=1)
         elif self.disposition_type == 'write_off':
             dest_location = self.env['stock.location'].search([
                 ('usage', '=', 'inventory'),
@@ -977,7 +1025,16 @@ class ContractorLeftoverDisposition(models.Model):
             ('project_id', '=', self.project_id.id),
         ], limit=1) or dest_location
 
-        target_proj = self.target_project_id or self.project_id
+        if self.disposition_type == 'return_to_store':
+            dest_project_id = False
+            is_central_dest = True
+        elif self.disposition_type == 'transfer_to_project' and self.target_project_id:
+            dest_project_id = self.target_project_id.id
+            is_central_dest = False
+        else:
+            dest_project_id = self.project_id.id
+            is_central_dest = False
+
         moves = []
         for line in self.line_ids:
             moves.append((0, 0, {
@@ -988,7 +1045,10 @@ class ContractorLeftoverDisposition(models.Model):
                 'location_id': source_location.id,
                 'location_dest_id': dest_location.id,
                 'company_id': self.company_id.id,
-                'project_id': target_proj.id,
+                'project_id': dest_project_id,
+                'is_central_stock_purchase': is_central_dest,
+                'source_project_id': self.project_id.id,
+                'restrict_source_project': True,
             }))
 
         picking = self.env['stock.picking'].create({
@@ -996,13 +1056,18 @@ class ContractorLeftoverDisposition(models.Model):
             'location_id': source_location.id,
             'location_dest_id': dest_location.id,
             'origin': self.name,
-            'project_id': target_proj.id,
+            'project_id': dest_project_id,
+            'is_central_stock_purchase': is_central_dest,
             'move_ids': moves,
         })
         picking.action_confirm()
         picking.action_assign()
         for move in picking.move_ids:
             move.quantity = move.product_uom_qty
+            move.move_line_ids.write({
+                'source_project_id': self.project_id.id,
+                'source_quant_pinned': True,
+            })
         picking.button_validate()
 
         cost_move = self._post_project_cost_adjustment_entry()
@@ -1150,10 +1215,18 @@ class ContractorStockAdjustmentNote(models.Model):
     project_id = fields.Many2one(
         'project.project',
         string='Associated Project',
-        related='warehouse_id.project_id',
+        compute='_compute_project_id',
         store=True,
-        readonly=True,
+        readonly=False,
     )
+
+    @api.depends('warehouse_id', 'warehouse_id.project_id')
+    def _compute_project_id(self):
+        for san in self:
+            if san.warehouse_id and san.warehouse_id.project_id:
+                san.project_id = san.warehouse_id.project_id
+            elif not san.project_id:
+                san.project_id = False
     company_id = fields.Many2one(
         'res.company',
         string='Company',
@@ -1326,18 +1399,21 @@ class ContractorStockAdjustmentNote(models.Model):
             raise UserError(_("Adjustments can only be posted after manager or executive sign-off."))
 
         for line in self.line_ids:
+            proj_id = self.project_id.id or False
             quant = self.env['stock.quant'].search([
                 ('product_id', '=', line.product_id.id),
                 ('location_id', '=', self.location_id.id),
+                ('project_id', '=', proj_id),
             ], limit=1)
 
             if quant:
                 quant.inventory_quantity = line.counted_qty
                 quant.action_apply_inventory()
             else:
-                new_quant = self.env['stock.quant'].create({
+                new_quant = self.env['stock.quant'].with_context(quant_project_id=proj_id).create({
                     'product_id': line.product_id.id,
                     'location_id': self.location_id.id,
+                    'project_id': proj_id,
                     'inventory_quantity': line.counted_qty,
                 })
                 new_quant.action_apply_inventory()
@@ -1431,13 +1507,15 @@ class ContractorStockAdjustmentNoteLine(models.Model):
         help='Reason for variance (breakage, measurement rounding, theft, unrecorded receipt).',
     )
 
-    @api.depends('product_id', 'san_id.location_id')
+    @api.depends('product_id', 'san_id.location_id', 'san_id.project_id')
     def _compute_system_qty(self):
         for line in self:
             if line.product_id and line.san_id.location_id:
+                proj_id = line.san_id.project_id.id or False
                 quants = self.env['stock.quant'].search([
                     ('product_id', '=', line.product_id.id),
                     ('location_id', '=', line.san_id.location_id.id),
+                    ('project_id', '=', proj_id),
                 ])
                 line.system_qty = sum(quants.mapped('quantity'))
             else:
@@ -1584,6 +1662,21 @@ class StockQuant(models.Model):
                 self.env.invalidate_all()
         except Error as e:
             _logger.info('an error occurred while merging quants: %s', e.pgerror)
+
+    def _get_inventory_move_values(self, qty, location_id, location_dest_id, package_id=False, package_dest_id=False):
+        res = super()._get_inventory_move_values(
+            qty, location_id, location_dest_id, package_id=package_id, package_dest_id=package_dest_id
+        )
+        proj_id = self.project_id.id or False
+        res['project_id'] = proj_id
+        res['source_project_id'] = proj_id
+        res['restrict_source_project'] = True
+        res['is_central_stock_purchase'] = not bool(proj_id)
+        for cmd in res.get('move_line_ids', []):
+            if isinstance(cmd, (list, tuple)) and len(cmd) == 3 and cmd[0] == 0 and isinstance(cmd[2], dict):
+                cmd[2]['source_project_id'] = proj_id
+                cmd[2]['source_quant_pinned'] = True
+        return res
 
 
 class StockMoveProjectQuant(models.Model):

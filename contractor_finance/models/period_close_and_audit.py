@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 from markupsafe import Markup
 from odoo import models, fields, api, _
-from odoo.exceptions import UserError, ValidationError
+from odoo.exceptions import AccessError, UserError, ValidationError
 
 
 class ContractorPeriodClose(models.Model):
@@ -304,7 +304,7 @@ class ContractorPeriodClose(models.Model):
         unallocated_ar_receipts = self.env['account.payment'].search_count([
             ('company_id', '=', self.company_id.id),
             ('payment_type', '=', 'inbound'),
-            ('state', 'in', ['in_process', 'paid']),
+            ('state', 'in', ['paid', 'reconciled']),
             ('is_reconciled', '=', False),
             ('date', '<=', self.date_end),
         ])
@@ -687,6 +687,50 @@ class ContractorAuditQuery(models.Model):
             if vals.get('name', _('New Audit Query')) == _('New Audit Query'):
                 vals['name'] = self.env['ir.sequence'].next_by_code('contractor.audit.query') or _('New Audit Query')
         return super().create(vals_list)
+
+    def action_mark_responded(self):
+        """Records management formal response on an open audit inquiry."""
+        self.ensure_one()
+        if not (
+            self.env.su
+            or self.env.user.has_group('contractor_core.group_contractor_accountant')
+            or self.env.user.has_group('contractor_core.group_contractor_senior_accountant')
+            or self.env.user.has_group('contractor_core.group_contractor_manager')
+        ):
+            raise AccessError(_("Access Denied: Only Finance or Management users can respond to audit queries."))
+        if self.status != 'open':
+            raise UserError(_("Only open audit queries can be marked as Responded."))
+        if not (self.management_response and self.management_response.strip()):
+            raise UserError(_("Please enter a Contractor Management Formal Response before submitting."))
+        self.write({'status': 'responded'})
+        self.message_post(
+            body=Markup(_("<strong>Management Response Logged:</strong> Submitted by %s.")) % self.env.user.name,
+            message_type='notification',
+            subtype_xmlid='mail.mt_note',
+        )
+
+    def action_close_query(self):
+        """Closes a responded audit query once auditor acceptance and any required MD adjustment signoff are complete."""
+        self.ensure_one()
+        if not (
+            self.env.su
+            or self.env.user.has_group('contractor_core.group_contractor_senior_accountant')
+            or self.env.user.has_group('contractor_core.group_contractor_manager')
+        ):
+            raise AccessError(_("Access Denied: Only a Senior Accountant or Manager can close audit queries."))
+        if self.status != 'responded':
+            raise UserError(_("Audit query must have Management Responded status before it can be closed."))
+        if self.has_audit_adjustment and not self.md_approved:
+            raise UserError(_(
+                "Hard-Stop: Material audit adjustments require Managing Director authorization "
+                "before closing this audit query."
+            ))
+        self.write({'status': 'closed'})
+        self.message_post(
+            body=Markup(_("<strong>Audit Query Accepted &amp; Closed:</strong> Closed by %s.")) % self.env.user.name,
+            message_type='notification',
+            subtype_xmlid='mail.mt_note',
+        )
 
     def action_approve_md(self):
         """Hard-Stop: Material audit adjustments require Managing Director signoff."""

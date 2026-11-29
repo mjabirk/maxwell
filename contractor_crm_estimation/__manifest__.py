@@ -49,6 +49,7 @@ This module provides complete front-end commercial lifecycle governance for cont
         'crm',
         'sale_crm',
         'sale_management',
+        'sale_project',
         'project',
         'stock',
         'maxwell_custom',

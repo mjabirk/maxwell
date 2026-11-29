@@ -89,39 +89,18 @@ class ContractorReasonWizard(models.TransientModel):
         if not record:
             raise UserError(_("Target record for model %s with ID %s not found.") % (self.res_model, self.res_id))
 
-        # 1. Update governance audit fields if present on the target model
-        update_vals = {}
+        # 1. Update governance audit fields first (before callback inspects pre-transition state)
+        audit_vals = {}
         if 'last_action_reason' in record._fields:
-            update_vals['last_action_reason'] = clean_reason
+            audit_vals['last_action_reason'] = clean_reason
         if 'last_action_by_id' in record._fields:
-            update_vals['last_action_by_id'] = self.env.user.id
+            audit_vals['last_action_by_id'] = self.env.user.id
         if 'last_action_date' in record._fields:
-            update_vals['last_action_date'] = fields.Datetime.now()
-        if self.target_state:
-            if 'contractor_quote_state' in record._fields:
-                if self.target_state in ('cancel', 'cancelled'):
-                    update_vals['contractor_quote_state'] = 'cancelled'
-                    if 'state' in record._fields:
-                        update_vals['state'] = 'cancel'
-                elif self.target_state == 'draft':
-                    update_vals['contractor_quote_state'] = 'draft'
-                    if 'state' in record._fields:
-                        update_vals['state'] = 'draft'
-                elif self.target_state in ('declined', 'lost'):
-                    update_vals['contractor_quote_state'] = self.target_state
-                    if 'state' in record._fields:
-                        update_vals['state'] = 'cancel'
-                else:
-                    update_vals['contractor_quote_state'] = self.target_state
-            elif 'contractor_state' in record._fields:
-                update_vals['contractor_state'] = self.target_state
-            elif 'state' in record._fields:
-                update_vals['state'] = self.target_state
+            audit_vals['last_action_date'] = fields.Datetime.now()
+        if audit_vals:
+            record.with_context(bypass_state_lock=True).write(audit_vals)
 
-        if update_vals:
-            record.with_context(bypass_state_lock=True).write(update_vals)
-
-        # 2. Invoke optional callback method on the record if specified
+        # 2. Invoke optional callback method on the record before writing target_state
         if self.callback_method and hasattr(record, self.callback_method):
             method = getattr(record.with_context(bypass_state_lock=True), self.callback_method)
             try:
@@ -130,7 +109,33 @@ class ContractorReasonWizard(models.TransientModel):
                 # If callback signature does not accept keyword 'reason'
                 method()
 
-        # 3. Post formatted audit trail into record chatter if mail.thread is supported
+        # 3. Apply target_state if specified
+        state_vals = {}
+        if self.target_state:
+            if 'contractor_quote_state' in record._fields:
+                if self.target_state in ('cancel', 'cancelled'):
+                    state_vals['contractor_quote_state'] = 'cancelled'
+                    if 'state' in record._fields:
+                        state_vals['state'] = 'cancel'
+                elif self.target_state == 'draft':
+                    state_vals['contractor_quote_state'] = 'draft'
+                    if 'state' in record._fields:
+                        state_vals['state'] = 'draft'
+                elif self.target_state in ('declined', 'lost'):
+                    state_vals['contractor_quote_state'] = self.target_state
+                    if 'state' in record._fields:
+                        state_vals['state'] = 'cancel'
+                else:
+                    state_vals['contractor_quote_state'] = self.target_state
+            elif 'contractor_state' in record._fields:
+                state_vals['contractor_state'] = self.target_state
+            elif 'state' in record._fields:
+                state_vals['state'] = self.target_state
+
+        if state_vals:
+            record.with_context(bypass_state_lock=True).write(state_vals)
+
+        # 4. Post formatted audit trail into record chatter if mail.thread is supported
         if hasattr(record, 'message_post'):
             action_label = dict(self._fields['action_type'].selection).get(self.action_type, self.action_type)
             record.message_post(
@@ -143,6 +148,9 @@ class ContractorReasonWizard(models.TransientModel):
                 message_type='comment',
                 subtype_xmlid='mail.mt_note',
             )
+
+        if self.env.context.get('from_approval_inbox') and 'contractor.approval.inbox' in self.env:
+            self.env['contractor.approval.inbox'].action_refresh_inbox()
 
         return {'type': 'ir.actions.act_window_close'}
 

@@ -591,6 +591,10 @@ class ContractorStockTransferNote(models.Model):
             'account_move_id': move_rec.id if move_rec else False,
         })
 
+        proj_ids = [p for p in (self.donor_project_id.id, self.receiving_project_id.id) if p]
+        if proj_ids:
+            self.env['contractor.project.budget']._refresh_project_consumption(proj_ids)
+
         if picking:
             msg = Markup(_(
                 "<strong>Transfer Executed:</strong> Stock picking "
@@ -612,6 +616,8 @@ class ContractorStockTransferNote(models.Model):
 
     def _create_analytic_cost_transfer_entry(self):
         """Creates a journal entry to shift material cost from donor project analytic account to receiving project."""
+        if (self.total_cost or 0.0) <= 0.0:
+            return False
         donor_analytic = self.donor_project_id.account_id
         if not donor_analytic and hasattr(self.donor_project_id, '_get_or_create_project_analytic_account'):
             donor_analytic = self.donor_project_id._get_or_create_project_analytic_account()
@@ -644,6 +650,8 @@ class ContractorStockTransferNote(models.Model):
             (0, 0, {
                 'name': f"STN {self.name}: Stock Transferred In to {self.receiving_project_id.name}",
                 'account_id': expense_account.id,
+                'project_id': self.receiving_project_id.id,
+                'cost_head': 'material',
                 'debit': self.total_cost,
                 'credit': 0.0,
                 'analytic_distribution': {str(recv_analytic.id): 100.0},
@@ -651,6 +659,8 @@ class ContractorStockTransferNote(models.Model):
             (0, 0, {
                 'name': f"STN {self.name}: Stock Transferred Out from {self.donor_project_id.name}",
                 'account_id': expense_account.id,
+                'project_id': self.donor_project_id.id,
+                'cost_head': 'material',
                 'debit': 0.0,
                 'credit': self.total_cost,
                 'analytic_distribution': {str(donor_analytic.id): 100.0},

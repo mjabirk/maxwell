@@ -10,7 +10,7 @@
     <menuitem id="menu_contractor_leads"
               name="Contracting Leads &amp; Inquiries"
               parent="menu_contractor_crm_inquiries"
-              action="crm.crm_lead_action_pipeline"
+              action="action_contractor_crm_leads"
               sequence="10"
               groups="contractor_core.group_contractor_sales_admin,contractor_core.group_contractor_site_engineer,contractor_core.group_contractor_manager,base.group_system"/>
 

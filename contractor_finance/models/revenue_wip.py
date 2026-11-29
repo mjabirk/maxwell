@@ -121,6 +121,19 @@ class ContractorProjectWIPSchedule(models.Model):
         compute='_compute_revenue_wip',
         store=True,
     )
+    prior_wip_balance = fields.Monetary(
+        string='Prior Posted Cumulative WIP',
+        currency_field='currency_id',
+        compute='_compute_revenue_wip',
+        store=True,
+    )
+    posted_signed_delta = fields.Monetary(
+        string='Posted Net Signed WIP Delta',
+        currency_field='currency_id',
+        default=0.0,
+        readonly=True,
+        copy=False,
+    )
 
     # Accounting Accounts
     journal_id = fields.Many2one(
@@ -191,19 +204,39 @@ class ContractorProjectWIPSchedule(models.Model):
             rec.approved_variation_order_value = vos
             rec.revised_contract_value = baseline + vos
 
-    @api.depends('revised_contract_value', 'certified_progress_pct', 'billed_to_date')
+    @api.depends('revised_contract_value', 'certified_progress_pct', 'billed_to_date', 'project_id', 'period_date')
     def _compute_revenue_wip(self):
         for rec in self:
             earned = (rec.revised_contract_value or 0.0) * ((rec.certified_progress_pct or 0.0) / 100.0)
             rec.earned_revenue_to_date = earned
 
-            diff = earned - (rec.billed_to_date or 0.0)
-            rec.variance_amount = diff
-            rec.adjustment_amount = abs(diff)
+            cum_diff = earned - (rec.billed_to_date or 0.0)
+            rec.variance_amount = cum_diff
 
-            if diff > 1.0:
+            prior_bal = 0.0
+            if rec.project_id and rec.period_date:
+                prior_posted = self.env['contractor.project.wip.schedule'].sudo().search([
+                    ('id', '!=', rec.id),
+                    ('project_id', '=', rec.project_id.id),
+                    ('state', '=', 'posted'),
+                    ('period_date', '<', rec.period_date),
+                ])
+                for ps in prior_posted:
+                    if ps.posted_signed_delta:
+                        prior_bal += ps.posted_signed_delta
+                    elif ps.account_move_id:
+                        if ps.wip_classification == 'under_billing':
+                            prior_bal += ps.adjustment_amount or 0.0
+                        elif ps.wip_classification == 'over_billing':
+                            prior_bal -= ps.adjustment_amount or 0.0
+            rec.prior_wip_balance = prior_bal
+
+            net_delta = cum_diff - prior_bal
+            rec.adjustment_amount = abs(net_delta)
+
+            if net_delta > 1.0:
                 rec.wip_classification = 'under_billing'
-            elif diff < -1.0:
+            elif net_delta < -1.0:
                 rec.wip_classification = 'over_billing'
             else:
                 rec.wip_classification = 'balanced'
@@ -216,18 +249,18 @@ class ContractorProjectWIPSchedule(models.Model):
         return super().create(vals_list)
 
     def action_fetch_project_data(self):
-        """Pulls cumulative billed amounts from posted invoices for this project."""
+        """Pulls cumulative untaxed billed amounts (net of credit notes) from posted invoices for this project."""
         self.ensure_one()
         self._compute_contract_values()
 
         invoices = self.env['account.move'].search([
+            ('company_id', '=', self.company_id.id),
+            ('project_id', '=', self.project_id.id),
             ('move_type', 'in', ['out_invoice', 'out_refund']),
             ('state', '=', 'posted'),
             ('invoice_date', '<=', self.period_date),
         ])
-        # Filter for this project
-        proj_inv = invoices.filtered(lambda m: getattr(m, 'project_id', False) and m.project_id.id == self.project_id.id)
-        tot_billed = sum(proj_inv.mapped('amount_untaxed'))
+        tot_billed = sum(invoices.mapped('amount_untaxed_signed'))
         self.billed_to_date = tot_billed
         self._compute_revenue_wip()
         return True
@@ -277,57 +310,67 @@ class ContractorProjectWIPSchedule(models.Model):
         if 'contractor.period.close' in self.env:
             self.env['contractor.period.close']._check_period_not_locked(self.period_date, self.company_id.id)
 
-        if self.wip_classification == 'balanced' or self.adjustment_amount <= 0:
-            self.state = 'posted'
-            return
+        self._compute_revenue_wip()
+        prior_bal = self.prior_wip_balance or 0.0
+        target_bal = self.variance_amount or 0.0
+        net_delta = target_bal - prior_bal
+
+        if self.wip_classification == 'balanced' or abs(net_delta) <= 1.0:
+            self.write({'state': 'posted', 'posted_signed_delta': 0.0})
+            return True
 
         journal = self.journal_id or self.env['account.journal'].search([('type', '=', 'general'), ('company_id', '=', self.company_id.id)], limit=1)
         if not journal:
             raise UserError(_("Please configure a General Journal for WIP adjustments."))
 
         rev_acc = self.revenue_adjustment_account_id or self.env['account.account'].search([('internal_group', '=', 'income'), ('company_ids', 'in', self.company_id.ids)], limit=1)
+        if not rev_acc:
+            raise UserError(_("No Revenue Adjustment account configured for company '%s'.") % self.company_id.name)
         asset_acc = self.contract_asset_account_id or self.env['account.account'].search([('account_type', 'in', ['asset_current', 'asset_non_current']), ('company_ids', 'in', self.company_id.ids)], limit=1)
+        if not asset_acc:
+            raise UserError(_("No Contract Asset account configured for company '%s'.") % self.company_id.name)
         liab_acc = self.contract_liability_account_id or self.company_id.default_cost_accrual_account_id or self.env['account.account'].search([('account_type', 'in', ['liability_current', 'liability_non_current']), ('company_ids', 'in', self.company_id.ids)], limit=1)
+        if not liab_acc:
+            raise UserError(_("No Contract Liability account configured for company '%s'.") % self.company_id.name)
 
         analytic_dist = {}
         if hasattr(self.project_id, 'account_id') and self.project_id.account_id:
             analytic_dist = {str(self.project_id.account_id.id): 100.0}
 
+        # Decompose net balance-sheet movement cleanly across Contract Asset (+ WIP) and Contract Liability (- WIP)
+        cur_asset = max(prior_bal, 0.0)
+        new_asset = max(target_bal, 0.0)
+        asset_delta = new_asset - cur_asset
+
+        cur_liab = max(-prior_bal, 0.0)
+        new_liab = max(-target_bal, 0.0)
+        liab_delta = new_liab - cur_liab
+
         move_lines = []
-        if self.wip_classification == 'under_billing':
-            # Under-Billing: Earned > Billed -> Debit Contract Asset (WIP), Credit Revenue Adjustment
+        if abs(asset_delta) > 0.005:
             move_lines.append((0, 0, {
-                'name': f"Under-Billing (Contract Asset / WIP): {self.project_id.name}",
+                'name': f"Contract Asset / WIP Movement: {self.project_id.name}",
                 'account_id': asset_acc.id,
                 'project_id': self.project_id.id,
-                'debit': self.adjustment_amount,
-                'credit': 0.0,
+                'debit': round(asset_delta, 2) if asset_delta > 0 else 0.0,
+                'credit': round(-asset_delta, 2) if asset_delta < 0 else 0.0,
             }))
+        if abs(liab_delta) > 0.005:
             move_lines.append((0, 0, {
-                'name': f"Unbilled Earned Revenue PoC: {self.project_id.name}",
-                'account_id': rev_acc.id,
-                'project_id': self.project_id.id,
-                'debit': 0.0,
-                'credit': self.adjustment_amount,
-                'analytic_distribution': analytic_dist or False,
-            }))
-        else:
-            # Over-Billing: Billed > Earned -> Debit Revenue Adjustment, Credit Contract Liability (Billings in Excess)
-            move_lines.append((0, 0, {
-                'name': f"Over-Billing Revenue Deferral: {self.project_id.name}",
-                'account_id': rev_acc.id,
-                'project_id': self.project_id.id,
-                'debit': self.adjustment_amount,
-                'credit': 0.0,
-                'analytic_distribution': analytic_dist or False,
-            }))
-            move_lines.append((0, 0, {
-                'name': f"Billings in Excess of Costs (Contract Liability): {self.project_id.name}",
+                'name': f"Contract Liability / Billings in Excess Movement: {self.project_id.name}",
                 'account_id': liab_acc.id,
                 'project_id': self.project_id.id,
-                'debit': 0.0,
-                'credit': self.adjustment_amount,
+                'debit': round(-liab_delta, 2) if liab_delta < 0 else 0.0,
+                'credit': round(liab_delta, 2) if liab_delta > 0 else 0.0,
             }))
+        move_lines.append((0, 0, {
+            'name': f"PoC Revenue Adjustment: {self.project_id.name}",
+            'account_id': rev_acc.id,
+            'project_id': self.project_id.id,
+            'debit': round(-net_delta, 2) if net_delta < 0 else 0.0,
+            'credit': round(net_delta, 2) if net_delta > 0 else 0.0,
+            'analytic_distribution': analytic_dist or False,
+        }))
 
         move = self.env['account.move'].create({
             'journal_id': journal.id,
@@ -342,6 +385,7 @@ class ContractorProjectWIPSchedule(models.Model):
         self.write({
             'state': 'posted',
             'account_move_id': move.id,
+            'posted_signed_delta': round(net_delta, 2),
         })
         self.message_post(
             body=Markup(_("<strong>WIP Journal Entry Posted:</strong> Move %s created for %s %s %.2f.")) % (

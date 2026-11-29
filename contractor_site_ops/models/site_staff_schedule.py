@@ -216,6 +216,20 @@ class ContractorSiteSchedule(models.Model):
         self._ensure_state(('draft', 'confirmed'), _("cancel schedule"))
         self.with_context(bypass_state_lock=True).write({'state': 'cancelled'})
 
+    def action_reset_to_draft(self):
+        """Resets a cancelled deployment schedule back to Draft so the (Project, Date) slot can be revised."""
+        self.ensure_one()
+        self._ensure_state('cancelled', _("reset schedule to draft"))
+        if not (self.env.su or self.env.user.has_group('contractor_core.group_contractor_site_engineer')):
+            raise AccessError(_("Access Denied: Only Site Engineers or Project Managers can revise cancelled schedules."))
+        self.with_context(bypass_state_lock=True).write({'state': 'draft'})
+        self.message_post(
+            body=Markup(_("<strong>Schedule Reopened to Draft:</strong> Reset by %s for revision.")) % self.env.user.name,
+            message_type='notification',
+            subtype_xmlid='mail.mt_note',
+        )
+        return True
+
 
 class ContractorSiteScheduleLine(models.Model):
     _name = 'contractor.site.schedule.line'

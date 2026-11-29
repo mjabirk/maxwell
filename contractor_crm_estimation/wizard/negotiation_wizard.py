@@ -75,6 +75,8 @@ class ContractorNegotiationWizard(models.TransientModel):
 
         # Update margins if requested in the wizard
         if self.update_margin:
+            if self.revised_margin_type == 'percentage' and (self.revised_margin_percent or 0.0) >= 100.0:
+                raise UserError(_("Revised Gross Margin (%) must be strictly less than 100%."))
             margin_vals = {'margin_type': self.revised_margin_type}
             if self.revised_margin_type == 'percentage':
                 margin_vals['contractor_margin_percent'] = self.revised_margin_percent

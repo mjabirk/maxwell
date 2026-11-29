@@ -329,7 +329,7 @@ class PurchaseOrderBudgetUx(models.Model):
         ('no_budget', 'No Active Project Budget'),
     ], string='Budget Health', compute='_compute_live_budget_bar')
 
-    @api.depends('project_id', 'amount_total', 'amount_untaxed', 'state', 'order_line.price_subtotal', 'order_line.qty_invoiced')
+    @api.depends('project_id', 'cost_head', 'amount_total', 'amount_untaxed', 'state', 'order_line.price_subtotal', 'order_line.qty_invoiced', 'order_line.cost_head')
     def _compute_live_budget_bar(self):
         for po in self:
             po.order_total = po.amount_total or 0.0
@@ -348,12 +348,14 @@ class PurchaseOrderBudgetUx(models.Model):
                 continue
 
             budget.line_ids.sudo()._compute_line_consumption()
-            mat_lines = budget.line_ids.filtered(lambda l: l.block_type == 'material')
+            target_head = po.cost_head or 'material'
+            mat_lines = budget.line_ids.filtered(lambda l: l.block_type == target_head)
             rem = sum((mat_lines or budget.line_ids).mapped('remaining_budget'))
             if po.state in ('purchase', 'done'):
                 unbilled = sum(
                     max(l.product_qty - l.qty_invoiced, 0.0) * l.price_unit
                     for l in po.order_line
+                    if (l.cost_head or target_head) == target_head
                 )
                 rem += unbilled
             po.budget_remaining_before = rem

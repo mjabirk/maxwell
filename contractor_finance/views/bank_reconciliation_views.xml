@@ -31,6 +31,12 @@
                             class="btn btn-outline-danger"
                             invisible="state != 'submitted'"
                             groups="contractor_core.group_contractor_senior_accountant,contractor_core.group_contractor_manager"/>
+                    <button name="action_reset_to_draft"
+                            string="Reset to Draft"
+                            type="object"
+                            class="btn btn-secondary"
+                            invisible="state != 'rejected'"
+                            groups="contractor_core.group_contractor_accountant,contractor_core.group_contractor_senior_accountant"/>
                     <field name="state" widget="statusbar" statusbar_visible="draft,submitted,approved"/>
                 </header>
                 <sheet>

@@ -354,9 +354,15 @@ class ContractorPettyCashCount(models.Model):
     expected_cash_balance = fields.Monetary(
         string='Expected ERP Cash Balance',
         currency_field='currency_id',
-        related='float_id.current_balance',
+        default=0.0,
         readonly=True,
     )
+
+    @api.onchange('float_id')
+    def _onchange_float_id_expected_balance(self):
+        for rec in self:
+            if rec.float_id:
+                rec.expected_cash_balance = rec.float_id.current_balance or 0.0
     variance_amount = fields.Monetary(
         string='Count Variance (Shortage / Overage)',
         currency_field='currency_id',
@@ -434,6 +440,14 @@ class ContractorPettyCashCount(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
+        float_ids = {v['float_id'] for v in vals_list if v.get('float_id') and 'expected_cash_balance' not in v}
+        float_balances = {}
+        if float_ids:
+            for fl in self.env['contractor.petty.cash.float'].browse(list(float_ids)):
+                float_balances[fl.id] = fl.current_balance or 0.0
+        for vals in vals_list:
+            if 'expected_cash_balance' not in vals and vals.get('float_id') in float_balances:
+                vals['expected_cash_balance'] = float_balances[vals['float_id']]
         records = super().create(vals_list)
         records._escalate_if_discrepancy()
         records.mapped('float_id')._compute_discrepancy_flags()
@@ -896,11 +910,21 @@ class ContractorAccountingProvision(models.Model):
             ('active', '=', True),
         ])
 
-        today = fields.Date.context_today(self)
+        eval_date = getattr(self, 'provision_date', False) or fields.Date.context_today(self)
         total_eosb = 0.0
         for emp in perm_staff:
-            join_date = emp.create_date.date() if emp.create_date else today
-            years = (today - join_date).days / 365.25
+            emp_sudo = emp.sudo()
+            if hasattr(emp_sudo, '_get_effective_joining_date'):
+                join_date = emp_sudo._get_effective_joining_date() or eval_date
+            else:
+                join_date = (
+                    getattr(emp_sudo, 'joining_date', False)
+                    or getattr(emp_sudo, 'first_contract_date', False)
+                    or (emp_sudo.current_version_id.contract_date_start if getattr(emp_sudo, 'current_version_id', False) else False)
+                    or getattr(emp_sudo, 'contract_date_start', False)
+                    or (emp_sudo.create_date.date() if emp_sudo.create_date else eval_date)
+                )
+            years = max((eval_date - join_date).days, 0) / 365.25
             if years >= 1.0:
                 daily_basic = (emp.monthly_basic_salary or 0.0) / 30.0
                 first_5_days = getattr(self.company_id, 'eosb_first_5yr_days', 0) or 21.0
@@ -982,14 +1006,75 @@ class ContractorAccountingProvision(models.Model):
             'move_id': move.id,
         })
 
+    def action_reverse(self):
+        """Reverses a posted accounting provision upon settlement or period expiry."""
+        self.ensure_one()
+        if not (
+            self.env.su
+            or self.env.user.has_group('contractor_core.group_contractor_senior_accountant')
+            or self.env.user.has_group('contractor_core.group_contractor_manager')
+        ):
+            raise AccessError(_("Access Denied: Only a Senior Accountant or Contractor Manager can reverse provisions."))
+        if self.state != 'posted':
+            raise UserError(_("Only posted provisions can be reversed."))
+        if self.reversal_move_id:
+            raise UserError(_("A reversal journal entry (%s) has already been posted for this provision.") % self.reversal_move_id.name)
+        rev_date = fields.Date.context_today(self)
+        if 'contractor.period.close' in self.env:
+            self.env['contractor.period.close']._check_period_not_locked(rev_date, self.company_id.id)
+
+        if self.move_id:
+            rev_moves = self.move_id._reverse_moves([{'date': rev_date, 'ref': _("Reversal of %s") % self.name}], cancel=False)
+            rev_move = rev_moves[:1]
+        else:
+            rev_move = self.env['account.move'].create({
+                'journal_id': self.journal_id.id,
+                'date': rev_date,
+                'ref': _("Reversal of Provision %s") % self.name,
+                'move_type': 'entry',
+                'line_ids': [
+                    (0, 0, {
+                        'name': f"Reversal Provision Liability: {self.name}",
+                        'account_id': self.provision_account_id.id,
+                        'debit': self.amount,
+                        'credit': 0.0,
+                    }),
+                    (0, 0, {
+                        'name': f"Reversal Provision Expense: {self.name}",
+                        'account_id': self.expense_account_id.id,
+                        'debit': 0.0,
+                        'credit': self.amount,
+                    }),
+                ],
+            })
+            rev_move.action_post()
+
+        self.with_context(bypass_state_lock=True).write({
+            'state': 'reversed',
+            'reversal_move_id': rev_move.id,
+        })
+        self.message_post(
+            body=Markup(_("<strong>Provision Reversed:</strong> Reversal JE %s posted by %s.")) % (
+                rev_move.name, self.env.user.name
+            ),
+            message_type='notification',
+            subtype_xmlid='mail.mt_note',
+        )
+        return True
+
     def write(self, vals):
         allowed_meta_fields = {
             'message_follower_ids', 'message_ids', 'activity_ids',
             'message_main_attachment_id', 'website_message_ids',
             'last_action_reason', 'last_action_by_id', 'last_action_date',
         }
-        if any(rec.state == 'posted' for rec in self) and not set(vals.keys()).issubset(allowed_meta_fields):
-            raise UserError(_("Posted Accounting Provisions are locked and cannot be modified."))
+        if (
+            not self.env.context.get('bypass_state_lock')
+            and any(rec.state in ('posted', 'reversed') for rec in self)
+            and not set(vals.keys()).issubset(allowed_meta_fields)
+        ):
+            raise UserError(_("Posted or Reversed Accounting Provisions are locked and cannot be modified."))
+        return super().write(vals)
         return super().write(vals)
 
 
@@ -1007,6 +1092,8 @@ class AccountAccountCOAGovernance(models.Model):
     cost_head_category = fields.Selection([
         ('labour', 'Labour Direct Cost'),
         ('material', 'Material Direct Cost'),
+        ('legal', 'Legal, Permits & Statutory Fees'),
+        ('misc', 'Miscellaneous & Site Indirects'),
         ('subcontractor', 'Subcontractor Cost'),
         ('equipment', 'Plant & Equipment Cost'),
         ('overhead', 'Site Overhead & Preliminaries'),
@@ -1067,7 +1154,7 @@ class AccountAccountCOAGovernance(models.Model):
 
     def write(self, vals):
         if 'cost_head_category' in vals or 'is_project_cost_head' in vals:
-            if not self.env.user.has_group('contractor_core.group_contractor_md'):
+            if not (self.env.su or self.env.user.has_group('contractor_core.group_contractor_md')):
                 raise UserError(_(
                     "COA Governance Hard-Stop:\n\n"
                     "Modifying project cost-head account mappings requires Managing Director authorization.\n"

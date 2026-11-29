@@ -336,6 +336,48 @@ class ContractorLeaveSalaryRequest(models.Model):
             'accountant_id': self.env.user.id,
         })
 
+    def _check_reset_or_cancel_rights(self, action_label):
+        allowed_groups = (
+            'contractor_core.group_contractor_hr_officer',
+            'contractor_core.group_contractor_accountant',
+            'contractor_core.group_contractor_senior_accountant',
+            'contractor_core.group_contractor_manager',
+        )
+        if not (self.env.su or any(self.env.user.has_group(g) for g in allowed_groups)):
+            raise AccessError(_("Access Denied: You do not have permission to %s this leave salary request.") % action_label)
+        if self.state == 'released' or self.account_move_id:
+            raise UserError(_("Released leave salary requests cannot be reset or cancelled."))
+
+    def action_reset_to_draft(self):
+        """Resets a non-released leave salary request back to Draft."""
+        self.ensure_one()
+        self._check_reset_or_cancel_rights('reset')
+        if self.state not in ('hr_prepared', 'accountant_approved', 'cancelled'):
+            raise UserError(_("Only prepared, approved, or cancelled requests can be reset to Draft."))
+        self.write({
+            'state': 'draft',
+            'prepared_by': False,
+            'accountant_id': False,
+        })
+        self.message_post(
+            body=Markup(_("<strong>Request Reset to Draft:</strong> Reopened by %s.")) % self.env.user.name,
+            message_type='notification',
+            subtype_xmlid='mail.mt_note',
+        )
+
+    def action_cancel(self):
+        """Cancels a non-released leave salary request."""
+        self.ensure_one()
+        self._check_reset_or_cancel_rights('cancel')
+        if self.state not in ('draft', 'hr_prepared', 'accountant_approved'):
+            raise UserError(_("Only non-released requests can be cancelled."))
+        self.write({'state': 'cancelled'})
+        self.message_post(
+            body=Markup(_("<strong>Request Cancelled:</strong> Cancelled by %s.")) % self.env.user.name,
+            message_type='notification',
+            subtype_xmlid='mail.mt_note',
+        )
+
     def action_release_salary(self):
         self.ensure_one()
         if not self.env.user.has_group('contractor_core.group_contractor_manager'):
@@ -564,6 +606,48 @@ class ContractorTicketAllowanceRequest(models.Model):
             'state': 'accountant_approved',
             'accountant_id': self.env.user.id,
         })
+
+    def _check_reset_or_cancel_rights(self, action_label):
+        allowed_groups = (
+            'contractor_core.group_contractor_hr_officer',
+            'contractor_core.group_contractor_accountant',
+            'contractor_core.group_contractor_senior_accountant',
+            'contractor_core.group_contractor_manager',
+        )
+        if not (self.env.su or any(self.env.user.has_group(g) for g in allowed_groups)):
+            raise AccessError(_("Access Denied: You do not have permission to %s this ticket allowance request.") % action_label)
+        if self.state == 'released' or self.account_move_id:
+            raise UserError(_("Released ticket allowance requests cannot be reset or cancelled."))
+
+    def action_reset_to_draft(self):
+        """Resets a non-released ticket allowance request back to Draft."""
+        self.ensure_one()
+        self._check_reset_or_cancel_rights('reset')
+        if self.state not in ('hr_prepared', 'accountant_approved', 'cancelled'):
+            raise UserError(_("Only prepared, approved, or cancelled requests can be reset to Draft."))
+        self.write({
+            'state': 'draft',
+            'prepared_by': False,
+            'accountant_id': False,
+        })
+        self.message_post(
+            body=Markup(_("<strong>Request Reset to Draft:</strong> Reopened by %s.")) % self.env.user.name,
+            message_type='notification',
+            subtype_xmlid='mail.mt_note',
+        )
+
+    def action_cancel(self):
+        """Cancels a non-released ticket allowance request."""
+        self.ensure_one()
+        self._check_reset_or_cancel_rights('cancel')
+        if self.state not in ('draft', 'hr_prepared', 'accountant_approved'):
+            raise UserError(_("Only non-released requests can be cancelled."))
+        self.write({'state': 'cancelled'})
+        self.message_post(
+            body=Markup(_("<strong>Request Cancelled:</strong> Cancelled by %s.")) % self.env.user.name,
+            message_type='notification',
+            subtype_xmlid='mail.mt_note',
+        )
 
     def action_release_ticket(self):
         self.ensure_one()

@@ -14,7 +14,7 @@
                             string="Calculate Payroll"
                             type="object"
                             class="btn btn-primary"
-                            invisible="state not in ('draft', 'hr_prepared')"/>
+                            invisible="state != 'draft'"/>
                     <button name="action_hr_prepare"
                             string="Submit by HR"
                             type="object"
@@ -34,6 +34,18 @@
                             invisible="state != 'accountant_approved'"
                             confirm="Are you sure you want to release this Payroll Run and post its journal entry? This action cannot be undone."
                             groups="contractor_core.group_contractor_manager"/>
+                    <button name="action_reset_to_draft"
+                            string="Reset to Draft"
+                            type="object"
+                            class="btn btn-secondary"
+                            invisible="state not in ('hr_prepared', 'accountant_approved', 'cancelled')"
+                            groups="contractor_core.group_contractor_hr_officer,contractor_core.group_contractor_accountant,contractor_core.group_contractor_senior_accountant,contractor_core.group_contractor_manager"/>
+                    <button name="action_cancel"
+                            string="Cancel"
+                            type="object"
+                            class="btn btn-outline-danger"
+                            invisible="state not in ('draft', 'hr_prepared', 'accountant_approved')"
+                            groups="contractor_core.group_contractor_hr_officer,contractor_core.group_contractor_senior_accountant,contractor_core.group_contractor_manager"/>
                     <field name="state" widget="statusbar" statusbar_visible="draft,hr_prepared,accountant_approved,released"/>
                 </header>
                 <sheet>
@@ -165,7 +177,7 @@
                             string="Compute Wages from Site Attendance"
                             type="object"
                             class="btn btn-primary"
-                            invisible="state not in ('draft', 'hr_prepared')"/>
+                            invisible="state != 'draft'"/>
                     <button name="action_hr_prepare"
                             string="Submit by Site Engineer / HR"
                             type="object"
@@ -184,6 +196,18 @@
                             invisible="state != 'accountant_approved'"
                             confirm="Are you sure you want to release this Temporary Wage Settlement and post its journal entry? This action cannot be undone."
                             groups="contractor_core.group_contractor_manager"/>
+                    <button name="action_reset_to_draft"
+                            string="Reset to Draft"
+                            type="object"
+                            class="btn btn-secondary"
+                            invisible="state not in ('hr_prepared', 'accountant_approved', 'cancelled')"
+                            groups="contractor_core.group_contractor_hr_officer,contractor_core.group_contractor_accountant,contractor_core.group_contractor_senior_accountant,contractor_core.group_contractor_manager"/>
+                    <button name="action_cancel"
+                            string="Cancel"
+                            type="object"
+                            class="btn btn-outline-danger"
+                            invisible="state not in ('draft', 'hr_prepared', 'accountant_approved')"
+                            groups="contractor_core.group_contractor_hr_officer,contractor_core.group_contractor_senior_accountant,contractor_core.group_contractor_manager"/>
                     <field name="state" widget="statusbar" statusbar_visible="draft,hr_prepared,accountant_approved,released"/>
                 </header>
                 <sheet>
@@ -195,7 +219,7 @@
                     </div>
                     <group>
                         <group string="Site &amp; Cycle">
-                            <field name="project_id" readonly="state != 'draft'"/>
+                            <field name="project_id" readonly="state != 'draft'" placeholder="Leave blank for Multi-Project Bulk Settlement"/>
                             <field name="date_start" readonly="state != 'draft'"/>
                             <field name="date_end" readonly="state != 'draft'"/>
                             <field name="company_id" groups="base.group_multi_company"/>
@@ -215,6 +239,7 @@
                             <field name="line_ids" readonly="state in ('accountant_approved', 'released')">
                                 <list string="Daily Wages &amp; Releases" editable="bottom">
                                     <field name="employee_id"/>
+                                    <field name="project_id" optional="show"/>
                                     <field name="days_worked"/>
                                     <field name="regular_hours"/>
                                     <field name="ot_hours"/>

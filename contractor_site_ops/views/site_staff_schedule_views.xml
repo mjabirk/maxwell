@@ -22,10 +22,22 @@
                             class="btn-warning"
                             invisible="not is_entry_locked or late_amendment_approved"
                             groups="contractor_core.group_contractor_project_manager"/>
+                    <button name="action_reopen_after_late_amendment"
+                            string="Reopen for Late Amendment"
+                            type="object"
+                            class="btn-warning"
+                            invisible="not late_amendment_approved or state in ('draft', 'cancelled')"
+                            groups="contractor_core.group_contractor_project_manager"/>
                     <button name="action_cancel"
                             string="Cancel"
                             type="object"
                             invisible="state != 'draft'"/>
+                    <button name="action_reset_to_draft"
+                            string="Reset to Draft"
+                            type="object"
+                            class="btn-warning"
+                            invisible="state != 'cancelled'"
+                            groups="contractor_core.group_contractor_site_engineer,contractor_core.group_contractor_project_manager"/>
                     <field name="state" widget="statusbar" statusbar_visible="draft,confirmed"/>
                 </header>
                 <sheet>

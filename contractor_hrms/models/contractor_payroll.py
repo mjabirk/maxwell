@@ -5,6 +5,18 @@ from odoo import models, fields, api, _
 from odoo.exceptions import AccessError, UserError, ValidationError
 
 
+class ContractorSiteAttendanceLinePayroll(models.Model):
+    _inherit = 'contractor.site.attendance.line'
+
+    temp_settlement_id = fields.Many2one(
+        'contractor.temp.wage.settlement',
+        string='Temporary Wage Settlement',
+        copy=False,
+        index=True,
+        readonly=True,
+    )
+
+
 # =========================================================================
 # 1. Track 1 — Permanent Monthly Payroll Run
 # =========================================================================
@@ -274,6 +286,50 @@ class ContractorPayrollRun(models.Model):
             subtype_xmlid='mail.mt_note',
         )
 
+    def _check_reset_or_cancel_rights(self, action_label):
+        allowed_groups = (
+            'contractor_core.group_contractor_hr_officer',
+            'contractor_core.group_contractor_accountant',
+            'contractor_core.group_contractor_senior_accountant',
+            'contractor_core.group_contractor_manager',
+        )
+        if not (self.env.su or any(self.env.user.has_group(g) for g in allowed_groups)):
+            raise AccessError(_("Access Denied: You do not have permission to %s this payroll run.") % action_label)
+        if self.state == 'released' or self.account_move_id:
+            raise UserError(_("Released payroll runs with posted journal entries cannot be reset or cancelled."))
+
+    def action_reset_to_draft(self):
+        """Resets a non-released payroll run back to Draft for recalculation/amendment."""
+        self.ensure_one()
+        self._check_reset_or_cancel_rights('reset')
+        if self.state not in ('hr_prepared', 'accountant_approved', 'cancelled'):
+            raise UserError(_("Only prepared, accountant-approved, or cancelled payroll runs can be reset to Draft."))
+        self.write({
+            'state': 'draft',
+            'prepared_by': False,
+            'preparation_date': False,
+            'accountant_id': False,
+            'accountant_date': False,
+        })
+        self.message_post(
+            body=Markup(_("<strong>Payroll Reset to Draft:</strong> Reopened by %s.")) % self.env.user.name,
+            message_type='notification',
+            subtype_xmlid='mail.mt_note',
+        )
+
+    def action_cancel(self):
+        """Cancels a non-released payroll run."""
+        self.ensure_one()
+        self._check_reset_or_cancel_rights('cancel')
+        if self.state not in ('draft', 'hr_prepared', 'accountant_approved'):
+            raise UserError(_("Only non-released payroll runs can be cancelled."))
+        self.write({'state': 'cancelled'})
+        self.message_post(
+            body=Markup(_("<strong>Payroll Run Cancelled:</strong> Cancelled by %s.")) % self.env.user.name,
+            message_type='notification',
+            subtype_xmlid='mail.mt_note',
+        )
+
     def action_release_payroll(self):
         """Authorizes payment release, posts accounting entry, and clears employee tool deduction balances."""
         self.ensure_one()
@@ -287,7 +343,7 @@ class ContractorPayrollRun(models.Model):
         if 'contractor.period.close' in self.env:
             self.env['contractor.period.close']._check_period_not_locked(self.date_end, self.company_id.id)
 
-        # Create accounting entry
+        # Create accounting entry (clear DCP labour accruals first to prevent double-counting)
         misc_journal = self.env['account.journal'].search([
             ('type', '=', 'general'),
             ('company_id', '=', self.company_id.id),
@@ -299,25 +355,55 @@ class ContractorPayrollRun(models.Model):
             ('internal_group', '=', 'expense'),
             ('company_ids', 'in', self.company_id.ids),
         ], limit=1)
+        if not salary_expense_acc:
+            raise UserError(_("No Project/Salary Expense account configured for company '%s'.") % self.company_id.name)
+
         payable_acc = self.company_id.default_payroll_payable_account_id or self.env['account.account'].search([
             ('account_type', 'in', ['liability_current', 'liability_payable']),
             ('company_ids', 'in', self.company_id.ids),
-        ], limit=1) or salary_expense_acc
+        ], limit=1)
+        if not payable_acc:
+            raise UserError(_("No Payroll Payable account configured for company '%s'.") % self.company_id.name)
 
-        move_lines = [
-            (0, 0, {
-                'name': f"Payroll Run {self.name} - Salaries & Overtime",
-                'account_id': salary_expense_acc.id,
-                'debit': self.total_net_payable,
+        if (self.total_net_payable or 0.0) <= 0.0:
+            raise UserError(_("Total Net Payroll Payable must be strictly positive before release."))
+
+        accrual_acc = getattr(self.company_id, 'default_cost_accrual_account_id', False)
+        accrued_amt = 0.0
+        if accrual_acc and 'contractor.site.attendance.line' in self.env:
+            posted_att = self.env['contractor.site.attendance.line'].sudo().search([
+                ('employee_id', 'in', self.line_ids.mapped('employee_id').ids),
+                ('attendance_date', '>=', self.date_start),
+                ('attendance_date', '<=', self.date_end),
+                ('attendance_status', 'in', ['present', 'unscheduled_addition']),
+                ('attendance_id.state', '=', 'pm_approved'),
+                ('attendance_id.cost_posting_id.state', '=', 'posted'),
+            ])
+            accrued_amt = sum(posted_att.mapped('calculated_labour_cost'))
+
+        move_lines = []
+        clear_amt = min(accrued_amt, self.total_net_payable) if (accrual_acc and accrued_amt > 0.005) else 0.0
+        unaccrued_amt = round(self.total_net_payable - clear_amt, 2)
+        if clear_amt > 0.005:
+            move_lines.append((0, 0, {
+                'name': f"Payroll Run {self.name} - Clear Site Labour Accruals",
+                'account_id': accrual_acc.id,
+                'debit': clear_amt,
                 'credit': 0.0,
-            }),
-            (0, 0, {
-                'name': f"Payroll Run {self.name} - Net Payroll Payable",
-                'account_id': payable_acc.id,
-                'debit': 0.0,
-                'credit': self.total_net_payable,
-            }),
-        ]
+            }))
+        if unaccrued_amt > 0.005:
+            move_lines.append((0, 0, {
+                'name': f"Payroll Run {self.name} - Salaries & Unaccrued Variance",
+                'account_id': salary_expense_acc.id,
+                'debit': unaccrued_amt,
+                'credit': 0.0,
+            }))
+        move_lines.append((0, 0, {
+            'name': f"Payroll Run {self.name} - Net Payroll Payable",
+            'account_id': payable_acc.id,
+            'debit': 0.0,
+            'credit': self.total_net_payable,
+        }))
 
         move = self.env['account.move'].create({
             'journal_id': misc_journal.id,
@@ -459,10 +545,46 @@ class ContractorPayrollRunLine(models.Model):
         readonly=True,
     )
 
+    @api.onchange('monthly_gross', 'unpaid_leave_days', 'days_in_month')
+    def _onchange_unpaid_leave_fields(self):
+        for line in self:
+            days = line.days_in_month or 30
+            if days > 0 and (line.unpaid_leave_days or 0.0) > 0:
+                line.unpaid_leave_deduction = round((line.monthly_gross or 0.0) / days * line.unpaid_leave_days, 2)
+            elif not line.unpaid_leave_days:
+                line.unpaid_leave_deduction = 0.0
+            line._recompute_net_payable_values()
+
+    @api.onchange('unpaid_leave_deduction', 'ot_earnings', 'tool_deductions', 'other_deductions')
+    def _onchange_earnings_deductions(self):
+        for line in self:
+            line._recompute_net_payable_values()
+
+    def _recompute_net_payable_values(self):
+        self.ensure_one()
+        gross = self.monthly_gross or 0.0
+        net = gross - (self.unpaid_leave_deduction or 0.0) + (self.ot_earnings or 0.0) - (self.tool_deductions or 0.0) - (self.other_deductions or 0.0)
+        self.net_payable = max(round(net, 2), 0.0)
+
     def write(self, vals):
         if any(line.payroll_id.state == 'released' for line in self):
             raise UserError(_("Lines of a released Payroll Run cannot be modified."))
-        return super().write(vals)
+        res = super().write(vals)
+        recompute_triggers = {'monthly_gross', 'unpaid_leave_days', 'days_in_month', 'unpaid_leave_deduction', 'ot_earnings', 'tool_deductions', 'other_deductions'}
+        if (recompute_triggers & set(vals.keys())) and 'net_payable' not in vals:
+            for line in self:
+                if line.monthly_gross or line.ot_earnings or line.unpaid_leave_deduction or line.tool_deductions or line.other_deductions:
+                    super(ContractorPayrollRunLine, line).write({
+                        'net_payable': max(round(
+                            (line.monthly_gross or 0.0)
+                            - (line.unpaid_leave_deduction or 0.0)
+                            + (line.ot_earnings or 0.0)
+                            - (line.tool_deductions or 0.0)
+                            - (line.other_deductions or 0.0),
+                            2,
+                        ), 0.0)
+                    })
+        return res
 
     def unlink(self):
         if any(line.payroll_id.state == 'released' for line in self):
@@ -501,9 +623,10 @@ class ContractorTempWageSettlement(models.Model):
     )
     project_id = fields.Many2one(
         'project.project',
-        string='Project Site',
-        required=True,
+        string='Project Site (Optional)',
+        required=False,
         tracking=True,
+        help='Select a single project site, or leave blank to compute and disburse temporary worker wages across all projects in one bulk settlement.',
     )
     date_start = fields.Date(
         string='Period Start Date',
@@ -598,26 +721,34 @@ class ContractorTempWageSettlement(models.Model):
         return super().create(vals_list)
 
     def action_compute_settlement(self):
-        """Pulls approved attendance lines for temporary workers on this site and computes exact wage pay."""
+        """Pulls approved, unsettled attendance lines for temporary workers (single-site or all sites) and computes wage pay."""
         self.ensure_one()
         if self.state != 'draft':
             raise UserError(_("Temporary wage lines can only be recomputed in Draft state."))
-        temp_lines = self.env['contractor.site.attendance.line'].search([
-            ('project_id', '=', self.project_id.id),
+        domain = [
             ('attendance_date', '>=', self.date_start),
             ('attendance_date', '<=', self.date_end),
             ('worker_category', '=', 'temporary'),
             ('attendance_status', 'in', ['present', 'unscheduled_addition']),
             ('attendance_id.state', '=', 'pm_approved'),
-        ])
+            ('attendance_id.company_id', '=', self.company_id.id),
+            '|', ('temp_settlement_id', '=', False), ('temp_settlement_id', '=', self.id),
+        ]
+        if self.project_id:
+            domain.append(('project_id', '=', self.project_id.id))
 
-        # Group by employee
+        temp_lines = self.env['contractor.site.attendance.line'].search(domain)
+
+        # Group by (employee, project) using real Odoo recordsets (fixes list.mapped crash)
         grouped = {}
         for line in temp_lines:
-            grouped.setdefault(line.employee_id, []).append(line)
+            key = (line.employee_id, line.project_id)
+            if key not in grouped:
+                grouped[key] = self.env['contractor.site.attendance.line']
+            grouped[key] |= line
 
         lines = []
-        for emp, atn_records in grouped.items():
+        for (emp, proj), atn_records in grouped.items():
             days = len(atn_records)
             reg_hrs = sum(atn_records.mapped('regular_hours'))
             ot_hrs = sum(atn_records.mapped('overtime_hours'))
@@ -627,7 +758,7 @@ class ContractorTempWageSettlement(models.Model):
 
             lines.append((0, 0, {
                 'employee_id': emp.id,
-                'project_id': self.project_id.id,
+                'project_id': proj.id if proj else False,
                 'days_worked': days,
                 'regular_hours': reg_hrs,
                 'ot_hours': ot_hrs,
@@ -643,6 +774,28 @@ class ContractorTempWageSettlement(models.Model):
             'line_ids': lines,
         })
         self._compute_totals()
+
+    @api.constrains('company_id', 'project_id', 'date_start', 'date_end', 'state')
+    def _check_tws_period_overlap(self):
+        for rec in self:
+            if rec.state == 'cancelled' or not rec.date_start or not rec.date_end:
+                continue
+            if rec.date_start > rec.date_end:
+                raise ValidationError(_("Settlement Period Start Date cannot be after Period End Date."))
+            domain = [
+                ('id', '!=', rec.id),
+                ('company_id', '=', rec.company_id.id),
+                ('state', '!=', 'cancelled'),
+                ('date_start', '<=', rec.date_end),
+                ('date_end', '>=', rec.date_start),
+            ]
+            if rec.project_id:
+                domain.extend(['|', ('project_id', '=', rec.project_id.id), ('project_id', '=', False)])
+            overlap = self.sudo().search(domain, limit=1)
+            if overlap:
+                raise ValidationError(_(
+                    "Temporary wage settlement period (%s to %s) overlaps with existing settlement '%s' (%s to %s)."
+                ) % (rec.date_start, rec.date_end, overlap.name, overlap.date_start, overlap.date_end))
 
     def action_hr_prepare(self):
         self.ensure_one()
@@ -664,6 +817,56 @@ class ContractorTempWageSettlement(models.Model):
             'accountant_id': self.env.user.id,
         })
 
+    def _check_reset_or_cancel_rights(self, action_label):
+        allowed_groups = (
+            'contractor_core.group_contractor_hr_officer',
+            'contractor_core.group_contractor_accountant',
+            'contractor_core.group_contractor_senior_accountant',
+            'contractor_core.group_contractor_manager',
+        )
+        if not (self.env.su or any(self.env.user.has_group(g) for g in allowed_groups)):
+            raise AccessError(_("Access Denied: You do not have permission to %s this wage settlement.") % action_label)
+        if self.state == 'released' or self.account_move_id:
+            raise UserError(_("Released wage settlements with posted journal entries cannot be reset or cancelled."))
+
+    def action_reset_to_draft(self):
+        """Resets a non-released temporary wage settlement back to Draft."""
+        self.ensure_one()
+        self._check_reset_or_cancel_rights('reset')
+        if self.state not in ('hr_prepared', 'accountant_approved', 'cancelled'):
+            raise UserError(_("Only prepared, accountant-approved, or cancelled settlements can be reset to Draft."))
+        if 'contractor.site.attendance.line' in self.env:
+            self.env['contractor.site.attendance.line'].sudo().search([
+                ('temp_settlement_id', '=', self.id)
+            ]).with_context(bypass_state_lock=True).write({'temp_settlement_id': False})
+        self.write({
+            'state': 'draft',
+            'prepared_by': False,
+            'accountant_id': False,
+        })
+        self.message_post(
+            body=Markup(_("<strong>Settlement Reset to Draft:</strong> Reopened by %s.")) % self.env.user.name,
+            message_type='notification',
+            subtype_xmlid='mail.mt_note',
+        )
+
+    def action_cancel(self):
+        """Cancels a non-released temporary wage settlement."""
+        self.ensure_one()
+        self._check_reset_or_cancel_rights('cancel')
+        if self.state not in ('draft', 'hr_prepared', 'accountant_approved'):
+            raise UserError(_("Only non-released settlements can be cancelled."))
+        if 'contractor.site.attendance.line' in self.env:
+            self.env['contractor.site.attendance.line'].sudo().search([
+                ('temp_settlement_id', '=', self.id)
+            ]).with_context(bypass_state_lock=True).write({'temp_settlement_id': False})
+        self.write({'state': 'cancelled'})
+        self.message_post(
+            body=Markup(_("<strong>Settlement Cancelled:</strong> Cancelled by %s.")) % self.env.user.name,
+            message_type='notification',
+            subtype_xmlid='mail.mt_note',
+        )
+
     def action_release_settlement(self):
         self.ensure_one()
         if not self.env.user.has_group('contractor_core.group_contractor_manager'):
@@ -675,43 +878,117 @@ class ContractorTempWageSettlement(models.Model):
             raise UserError(_("A settlement journal entry (%s) has already been posted.") % self.account_move_id.name)
         if 'contractor.period.close' in self.env:
             self.env['contractor.period.close']._check_period_not_locked(self.date_end, self.company_id.id)
+        if (self.total_wage_payable or 0.0) <= 0.0:
+            raise UserError(_("Total Temporary Wage Payable must be strictly positive before release."))
 
         misc_journal = self.env['account.journal'].search([
             ('type', '=', 'general'),
             ('company_id', '=', self.company_id.id),
         ], limit=1)
+        if not misc_journal:
+            raise UserError(_("No General Journal found for company '%s'.") % self.company_id.name)
 
         wage_exp = self.company_id.default_expense_account_id or self.env['account.account'].search([
             ('internal_group', '=', 'expense'),
             ('company_ids', 'in', self.company_id.ids),
         ], limit=1)
+        if not wage_exp:
+            raise UserError(_("No Expense account configured for company '%s'.") % self.company_id.name)
+
         cash_or_payable = self.company_id.default_payroll_payable_account_id or self.env['account.account'].search([
             ('account_type', 'in', ['liability_current', 'liability_payable']),
             ('company_ids', 'in', self.company_id.ids),
-        ], limit=1) or wage_exp
+        ], limit=1)
+        if not cash_or_payable:
+            raise UserError(_("No Payroll Payable account configured for company '%s'.") % self.company_id.name)
 
-        move = self.env['account.move'].create({
-            'journal_id': misc_journal.id if misc_journal else False,
-            'date': self.date_end,
-            'ref': f"TWS {self.name} - {self.project_id.name}",
-            'move_type': 'entry',
-            'line_ids': [
-                (0, 0, {
-                    'name': f"Temporary Wages: {self.name} ({self.project_id.name})",
-                    'account_id': wage_exp.id if wage_exp else False,
-                    'debit': self.total_wage_payable,
+        # Match approved attendance lines for these temporary workers and prevent double settlement
+        matched_att = self.env['contractor.site.attendance.line']
+        if 'contractor.site.attendance.line' in self.env and self.line_ids:
+            att_domain = [
+                ('employee_id', 'in', self.line_ids.mapped('employee_id').ids),
+                ('attendance_date', '>=', self.date_start),
+                ('attendance_date', '<=', self.date_end),
+                ('worker_category', '=', 'temporary'),
+                ('attendance_status', 'in', ['present', 'unscheduled_addition']),
+                ('attendance_id.state', '=', 'pm_approved'),
+                ('attendance_id.company_id', '=', self.company_id.id),
+            ]
+            line_projs = self.line_ids.mapped('project_id').ids or ([self.project_id.id] if self.project_id else [])
+            if line_projs:
+                att_domain.append(('project_id', 'in', line_projs))
+            matched_att = self.env['contractor.site.attendance.line'].sudo().search(att_domain)
+            already_settled = matched_att.filtered(
+                lambda a: a.temp_settlement_id and a.temp_settlement_id.id != self.id and a.temp_settlement_id.state == 'released'
+            )
+            if already_settled:
+                raise UserError(_(
+                    "Duplicate Settlement Hard-Stop: One or more site attendance shifts were already settled in '%s'."
+                ) % already_settled[0].temp_settlement_id.name)
+
+        # Clear DCP accruals first to eliminate P&L double-entry; book only unaccrued variance to expense
+        accrual_acc = getattr(self.company_id, 'default_cost_accrual_account_id', False)
+        posted_att = matched_att.filtered(
+            lambda a: a.attendance_id.cost_posting_id and a.attendance_id.cost_posting_id.state == 'posted'
+        )
+        accrued_amt = sum(posted_att.mapped('calculated_labour_cost'))
+        clear_amt = min(accrued_amt, self.total_wage_payable) if (accrual_acc and accrued_amt > 0.005) else 0.0
+        unaccrued_amt = round(self.total_wage_payable - clear_amt, 2)
+
+        move_lines = []
+        if clear_amt > 0.005:
+            move_lines.append((0, 0, {
+                'name': f"Temporary Wages {self.name} - Clear Site Labour Accruals",
+                'account_id': accrual_acc.id,
+                'debit': clear_amt,
+                'credit': 0.0,
+            }))
+        if unaccrued_amt > 0.005:
+            # Allocate unaccrued portion per project when multiple projects exist on lines
+            proj_totals = {}
+            for l in self.line_ids:
+                p = l.project_id or self.project_id
+                proj_totals[p] = proj_totals.get(p, 0.0) + (l.total_payable or 0.0)
+            total_pos = sum(v for v in proj_totals.values() if v > 0) or self.total_wage_payable
+            allocated = 0.0
+            proj_items = [item for item in proj_totals.items() if item[1] > 0]
+            if not proj_items:
+                proj_items = [(self.project_id, unaccrued_amt)]
+            for idx, (proj, amt) in enumerate(proj_items):
+                share_amt = round(unaccrued_amt - allocated, 2) if idx == len(proj_items) - 1 else round(unaccrued_amt * (amt / total_pos), 2)
+                allocated += share_amt
+                if share_amt <= 0.005:
+                    continue
+                exp_line = {
+                    'name': f"Temporary Wages: {self.name} ({proj.name if proj else 'Multi-Project'})",
+                    'account_id': wage_exp.id,
+                    'debit': share_amt,
                     'credit': 0.0,
-                    'analytic_distribution': {str(self.project_id.account_id.id): 100.0} if self.project_id.account_id else False,
-                }),
-                (0, 0, {
-                    'name': f"Temporary Wages Payable: {self.name}",
-                    'account_id': cash_or_payable.id if cash_or_payable else False,
-                    'debit': 0.0,
-                    'credit': self.total_wage_payable,
-                }),
-            ],
+                }
+                if proj:
+                    exp_line['project_id'] = proj.id
+                    if proj.account_id:
+                        exp_line['analytic_distribution'] = {str(proj.account_id.id): 100.0}
+                move_lines.append((0, 0, exp_line))
+
+        move_lines.append((0, 0, {
+            'name': f"Temporary Wages Payable: {self.name}",
+            'account_id': cash_or_payable.id,
+            'debit': 0.0,
+            'credit': self.total_wage_payable,
+        }))
+
+        scope_label = self.project_id.name if self.project_id else _('Multi-Project')
+        move = self.env['account.move'].create({
+            'journal_id': misc_journal.id,
+            'date': self.date_end,
+            'ref': f"TWS {self.name} - {scope_label}",
+            'move_type': 'entry',
+            'line_ids': move_lines,
         })
         move.action_post()
+        if matched_att:
+            matched_att.sudo().with_context(bypass_state_lock=True).write({'temp_settlement_id': self.id})
 
         # Check for released workers: enforce tool clearance & deactivate employee + ERP user
         for line in self.line_ids:
@@ -770,9 +1047,7 @@ class ContractorTempWageSettlementLine(models.Model):
     project_id = fields.Many2one(
         'project.project',
         string='Project',
-        related='settlement_id.project_id',
         store=True,
-        readonly=True,
     )
     days_worked = fields.Integer(
         string='Shifts Logged',
@@ -824,10 +1099,22 @@ class ContractorTempWageSettlementLine(models.Model):
         string='Release Date',
     )
 
+    @api.onchange('regular_pay', 'ot_pay')
+    def _onchange_pay_components(self):
+        for line in self:
+            line.total_payable = round((line.regular_pay or 0.0) + (line.ot_pay or 0.0), 2)
+
     def write(self, vals):
         if any(line.settlement_id.state == 'released' for line in self):
             raise UserError(_("Lines of a released Temporary Wage Settlement cannot be modified."))
-        return super().write(vals)
+        res = super().write(vals)
+        if ({'regular_pay', 'ot_pay'} & set(vals.keys())) and 'total_payable' not in vals:
+            for line in self:
+                if line.regular_pay or line.ot_pay:
+                    super(ContractorTempWageSettlementLine, line).write({
+                        'total_payable': round((line.regular_pay or 0.0) + (line.ot_pay or 0.0), 2)
+                    })
+        return res
 
     def unlink(self):
         if any(line.settlement_id.state == 'released' for line in self):

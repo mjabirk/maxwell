@@ -9,6 +9,12 @@
         <field name="priority">60</field>
         <field name="arch" type="xml">
             <xpath expr="//header" position="inside">
+                <button name="action_recheck_three_way_match"
+                        string="Re-Check 3-Way Match"
+                        type="object"
+                        class="btn btn-secondary"
+                        invisible="move_type != 'in_invoice' or state != 'draft' or three_way_match_status == 'manually_cleared'"
+                        groups="contractor_core.group_contractor_accountant,contractor_core.group_contractor_senior_accountant,contractor_core.group_contractor_manager"/>
                 <button name="action_resolve_match_exception"
                         string="Clear 3-Way Match Hold"
                         type="object"
@@ -19,7 +25,7 @@
                         string="Apply Vendor Advance"
                         type="object"
                         class="btn btn-info"
-                        invisible="move_type != 'in_invoice' or not has_unadjusted_vendor_advance"
+                        invisible="move_type != 'in_invoice' or not has_unadjusted_vendor_advance or state != 'posted' or payment_state not in ('not_paid', 'partial')"
                         groups="contractor_core.group_contractor_accountant"/>
             </xpath>
 
@@ -40,6 +46,10 @@
             </xpath>
 
             <xpath expr="//field[@name='invoice_line_ids']/list/field[@name='account_id']" position="after">
+                <field name="project_id" optional="show"/>
+            </xpath>
+
+            <xpath expr="//field[@name='line_ids']/list/field[@name='account_id']" position="after">
                 <field name="project_id" optional="show"/>
             </xpath>
 
@@ -70,26 +80,42 @@
         <field name="inherit_id" ref="account.view_account_payment_form"/>
         <field name="priority">60</field>
         <field name="arch" type="xml">
+            <xpath expr="//header/button[@name='action_post']" position="attributes">
+                <attribute name="invisible">state != 'draft' or payment_type == 'outbound'</attribute>
+            </xpath>
+
             <xpath expr="//header" position="inside">
                 <button name="action_prepare_payment"
                         string="Step 1: Certify &amp; Prepare Payment"
                         type="object"
                         class="btn btn-primary"
-                        invisible="payment_workflow_state != 'draft'"
+                        invisible="payment_type != 'outbound' or state != 'draft' or payment_workflow_state != 'draft'"
                         groups="contractor_core.group_contractor_accountant,contractor_core.group_contractor_senior_accountant"/>
                 <button name="action_approve_payment"
                         string="Step 2: Manager Approve Payment"
                         type="object"
                         class="btn btn-success"
-                        invisible="payment_workflow_state != 'prepared'"
+                        invisible="payment_type != 'outbound' or state != 'draft' or payment_workflow_state != 'prepared'"
                         groups="contractor_core.group_contractor_manager"/>
                 <button name="action_release_payment"
                         string="Step 3: Release &amp; Disburse Payment"
                         type="object"
                         class="btn btn-primary"
-                        invisible="payment_workflow_state != 'approved'"
+                        invisible="payment_type != 'outbound' or state != 'draft' or payment_workflow_state != 'approved'"
                         groups="contractor_core.group_contractor_senior_accountant,contractor_core.group_contractor_manager"/>
-                <field name="payment_workflow_state" widget="statusbar" statusbar_visible="draft,prepared,approved,released"/>
+                <button name="action_reject_payment"
+                        string="Reject Payment"
+                        type="object"
+                        class="btn btn-outline-danger"
+                        invisible="payment_type != 'outbound' or state != 'draft' or payment_workflow_state not in ('prepared', 'approved')"
+                        groups="contractor_core.group_contractor_senior_accountant,contractor_core.group_contractor_manager"/>
+                <button name="action_reset_payment_workflow"
+                        string="Reset to Draft"
+                        type="object"
+                        class="btn btn-secondary"
+                        invisible="payment_type != 'outbound' or state != 'draft' or payment_workflow_state not in ('rejected', 'prepared', 'approved')"
+                        groups="contractor_core.group_contractor_accountant,contractor_core.group_contractor_senior_accountant,contractor_core.group_contractor_manager"/>
+                <field name="payment_workflow_state" widget="statusbar" statusbar_visible="draft,prepared,approved,released" invisible="payment_type != 'outbound'"/>
             </xpath>
 
             <xpath expr="//sheet" position="inside">

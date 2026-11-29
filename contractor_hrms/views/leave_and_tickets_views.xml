@@ -83,6 +83,18 @@
                             invisible="state != 'accountant_approved'"
                             confirm="Are you sure you want to release this Leave Salary payout and post the GL entry? This action cannot be undone."
                             groups="contractor_core.group_contractor_manager"/>
+                    <button name="action_reset_to_draft"
+                            string="Reset to Draft"
+                            type="object"
+                            class="btn btn-secondary"
+                            invisible="state not in ('hr_prepared', 'accountant_approved', 'cancelled')"
+                            groups="contractor_core.group_contractor_hr_officer,contractor_core.group_contractor_accountant,contractor_core.group_contractor_senior_accountant,contractor_core.group_contractor_manager"/>
+                    <button name="action_cancel"
+                            string="Cancel"
+                            type="object"
+                            class="btn btn-outline-danger"
+                            invisible="state not in ('draft', 'hr_prepared', 'accountant_approved')"
+                            groups="contractor_core.group_contractor_hr_officer,contractor_core.group_contractor_senior_accountant,contractor_core.group_contractor_manager"/>
                     <field name="state" widget="statusbar" statusbar_visible="draft,hr_prepared,accountant_approved,released"/>
                 </header>
                 <sheet>
@@ -213,6 +225,18 @@
                             invisible="state != 'accountant_approved'"
                             confirm="Are you sure you want to release this Air Ticket Allowance and post the GL entry? This action cannot be undone."
                             groups="contractor_core.group_contractor_manager"/>
+                    <button name="action_reset_to_draft"
+                            string="Reset to Draft"
+                            type="object"
+                            class="btn btn-secondary"
+                            invisible="state not in ('hr_prepared', 'accountant_approved', 'cancelled')"
+                            groups="contractor_core.group_contractor_hr_officer,contractor_core.group_contractor_accountant,contractor_core.group_contractor_senior_accountant,contractor_core.group_contractor_manager"/>
+                    <button name="action_cancel"
+                            string="Cancel"
+                            type="object"
+                            class="btn btn-outline-danger"
+                            invisible="state not in ('draft', 'hr_prepared', 'accountant_approved')"
+                            groups="contractor_core.group_contractor_hr_officer,contractor_core.group_contractor_senior_accountant,contractor_core.group_contractor_manager"/>
                     <field name="state" widget="statusbar" statusbar_visible="draft,hr_prepared,accountant_approved,released"/>
                 </header>
                 <sheet>

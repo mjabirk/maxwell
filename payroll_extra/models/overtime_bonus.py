@@ -3,7 +3,7 @@ import logging
 import pytz
 from datetime import datetime, time
 from odoo import api, fields, models, _
-from odoo.exceptions import UserError, ValidationError
+from odoo.exceptions import AccessError, UserError, ValidationError
 
 _logger = logging.getLogger(__name__)
 
@@ -30,7 +30,7 @@ class OvertimeBonus(models.Model):
     _order = "date_from desc, id desc"
 
     name = fields.Char(string='Description', tracking=True, required=True)
-    date_from = fields.Datetime(string='Date', tracking=True, required=True)
+    date_from = fields.Datetime(string='Date', default=fields.Datetime.now, tracking=True, required=True)
     company_id = fields.Many2one('res.company', string='Company', default=lambda self: self.env.company, required=True)
     type = fields.Selection([
         ('overtime', 'Overtime'),
@@ -53,23 +53,43 @@ class OvertimeBonus(models.Model):
     job_id = fields.Many2one('hr.job', string="Job", related='employee_id.job_id', store=True)
     ot_amount = fields.Float(string="OT Amount", compute='_compute_amount', store=True)
     type_id = fields.Many2one('overtime.bonus.type', string='Type', required=True)
-    notes = fields.Text(string="Notes", readonly=True)
+    notes = fields.Text(string="Notes", readonly=False)
 
     creation_type = fields.Selection([
         ('manual', 'Manual'),
         ('auto', 'Automatic')
     ], string='Creation Type', default='manual', required=True, tracking=True)
 
+    @staticmethod
+    def _resolve_category_from_type_id(bonus_type):
+        if not bonus_type:
+            return 'overtime'
+        mapping = {
+            'fixed': 'productivity',
+            'wage': 'overtime',
+            'manual': 'bonus',
+            'deduction': 'deduction',
+        }
+        return mapping.get(bonus_type.type, 'overtime')
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        type_ids = {v['type_id'] for v in vals_list if v.get('type_id') and not v.get('type')}
+        type_map = {}
+        if type_ids:
+            for bt in self.env['overtime.bonus.type'].browse(list(type_ids)):
+                type_map[bt.id] = self._resolve_category_from_type_id(bt)
+        for vals in vals_list:
+            if not vals.get('type') and vals.get('type_id') in type_map:
+                vals['type'] = type_map[vals['type_id']]
+        return super().create(vals_list)
+
     @api.onchange('type_id')
     def _onchange_type_id(self):
         if self.type_id:
-            self.type = self.type_id.type == 'fixed' and 'productivity' or (
-                self.type_id.type == 'wage' and 'overtime' or (
-                    self.type_id.type == 'manual' and 'bonus' or 'deduction'
-                )
-            )
+            self.type = self._resolve_category_from_type_id(self.type_id)
 
-    @api.depends('employee_id', 'amount', 'duration', 'type')
+    @api.depends('employee_id', 'employee_id.version_id.wage', 'amount', 'duration', 'type', 'type_id', 'type_id.rate')
     def _compute_amount(self):
         DAYS_PER_MONTH = 365.0 / 12
         WORKING_TIME = 8
@@ -88,7 +108,7 @@ class OvertimeBonus(models.Model):
             else:
                 rec.ot_amount = 0.0
 
-    @api.constrains('date_from', 'employee_id', 'creation_type')
+    @api.constrains('date_from', 'employee_id', 'creation_type', 'state', 'type')
     def _check_ot_bonus(self):
         if self.env.context.get('skip_daily_check'):
             return
@@ -96,22 +116,31 @@ class OvertimeBonus(models.Model):
         for ot_bonus in self.filtered(lambda c: c.state != 'rejected' and c.creation_type == 'manual'):
             if not ot_bonus.date_from:
                 continue
-            tz_name = self._context.get('tz') or self.env.user.tz or (ot_bonus.employee_id.resource_calendar_id.tz if ot_bonus.employee_id.resource_calendar_id else None) or 'UTC'
+            cal_tz = getattr(ot_bonus.employee_id.resource_calendar_id, 'tz', False) if ot_bonus.employee_id.resource_calendar_id else False
+            tz_name = self._context.get('tz') or self.env.user.tz or cal_tz or 'UTC'
             context_tz = pytz.timezone(tz_name)
-            tz_date_from = pytz.utc.localize(ot_bonus.date_from).astimezone(context_tz)
+            dt_val = ot_bonus.date_from
+            if dt_val.tzinfo is None:
+                dt_utc = pytz.utc.localize(dt_val)
+            else:
+                dt_utc = dt_val.astimezone(pytz.utc)
+            tz_date_from = dt_utc.astimezone(context_tz)
+            day_start_utc = tz_date_from.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(pytz.utc).replace(tzinfo=None)
+            day_end_utc = tz_date_from.replace(hour=23, minute=59, second=59, microsecond=999999).astimezone(pytz.utc).replace(tzinfo=None)
 
             domain = [
                 ('id', '!=', ot_bonus.id),
                 ('employee_id', '=', ot_bonus.employee_id.id),
                 ('creation_type', '=', 'manual'),
+                ('type', '=', ot_bonus.type),
                 ('state', '!=', 'rejected'),
-                ('date_from', '>=', tz_date_from.replace(hour=0, minute=0, second=0)),
-                ('date_from', '<=', tz_date_from.replace(hour=23, minute=59, second=59)),
+                ('date_from', '>=', day_start_utc),
+                ('date_from', '<=', day_end_utc),
             ]
             if self.search_count(domain):
                 raise ValidationError(
                     _(
-                        'An employee is limited to only one instance of manual overtime per day.\n\nEmployee: %(employee_name)s',
+                        'An employee is limited to only one manual entry of the same benefit type per day.\n\nEmployee: %(employee_name)s',
                         employee_name=ot_bonus.employee_id.name
                     )
                 )
@@ -127,7 +156,12 @@ class OvertimeBonus(models.Model):
                 raise UserError(_('Only draft records can be deleted.'))
         return super(OvertimeBonus, self).unlink()
 
+    def _check_benefit_manager(self):
+        if not (self.env.su or self.env.user.has_group('payroll_extra.group_benefit_manager')):
+            raise AccessError(_("Access Denied: Only Benefit Managers can approve, reject, or reset overtime/bonus entries."))
+
     def button_approve(self):
+        self._check_benefit_manager()
         notification = {
             'type': 'ir.actions.client',
             'tag': 'display_notification',
@@ -144,10 +178,13 @@ class OvertimeBonus(models.Model):
             record.write({'state': 'approved'})
 
     def button_reject(self):
-        if self.state == 'draft':
-            self.write({'state': 'rejected'})
+        self._check_benefit_manager()
+        draft_recs = self.filtered(lambda r: r.state == 'draft')
+        if draft_recs:
+            draft_recs.write({'state': 'rejected'})
 
     def set_to_draft(self):
+        self._check_benefit_manager()
         self.write({'state': 'draft'})
 
     def action_open_wizard(self):

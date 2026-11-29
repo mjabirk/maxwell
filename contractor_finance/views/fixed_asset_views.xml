@@ -12,7 +12,7 @@
                             string="Compute Depreciation Schedule"
                             type="object"
                             class="btn btn-secondary"
-                            invisible="state not in ('draft', 'running')"/>
+                            invisible="state != 'draft'"/>
                     <button name="action_confirm"
                             string="Confirm &amp; Activate Asset"
                             type="object"
@@ -29,7 +29,7 @@
                             string="Dispose / Write-Off Asset"
                             type="object"
                             class="btn btn-outline-danger"
-                            invisible="state != 'running'"
+                            invisible="state not in ('running', 'fully_depreciated')"
                             confirm="Are you sure you want to dispose or write off this Fixed Asset?"
                             groups="contractor_core.group_contractor_manager"/>
                     <field name="state" widget="statusbar" statusbar_visible="draft,running,fully_depreciated"/>
@@ -104,11 +104,11 @@
                                 </group>
                             </group>
                         </page>
-                        <page string="Disposal &amp; Retirement Audit" name="disposal_audit" invisible="state != 'disposed'">
+                        <page string="Disposal &amp; Retirement Audit" name="disposal_audit" invisible="state == 'draft'">
                             <group>
                                 <group string="Disposal Settlement">
                                     <field name="disposal_date" readonly="1"/>
-                                    <field name="disposal_proceeds" readonly="1"/>
+                                    <field name="disposal_proceeds" readonly="state == 'disposed'"/>
                                     <field name="disposal_gain_loss" readonly="1" class="fw-bold"/>
                                 </group>
                                 <group string="Authorization &amp; Move">

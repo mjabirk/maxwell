@@ -16,6 +16,25 @@ class HrEmployee(models.Model):
         ('manpower_supply', 'Manpower Supply Agency Worker'),
     ], string='Workforce Classification', default='permanent', required=True, tracking=True,
        help='Governing category for remuneration, site attendance rates, tool issuance, and leave/EOSB entitlement.')
+    joining_date = fields.Date(
+        string='Joining Date',
+        tracking=True,
+        help='Contractual service start date used for End-of-Service Benefits (EOSB) and ticket allowance eligibility.',
+    )
+
+    def _get_effective_joining_date(self):
+        """Returns joining date with sudo fallbacks to Odoo contract start and record creation date."""
+        self.ensure_one()
+        emp = self.sudo()
+        if emp.joining_date:
+            return emp.joining_date
+        if getattr(emp, 'first_contract_date', False):
+            return emp.first_contract_date
+        if getattr(emp, 'current_version_id', False) and getattr(emp.current_version_id, 'contract_date_start', False):
+            return emp.current_version_id.contract_date_start
+        if getattr(emp, 'contract_date_start', False):
+            return emp.contract_date_start
+        return emp.create_date.date() if emp.create_date else False
 
     pending_reclassification_category = fields.Selection([
         ('permanent', 'Permanent / In-House Staff'),
@@ -214,7 +233,7 @@ class HrEmployee(models.Model):
             active_tools = emp.assigned_tool_ids.filtered(lambda t: t.status == 'assigned')
             emp.assigned_tool_count = len(active_tools)
 
-    @api.depends('ticket_frequency', 'last_ticket_date', 'create_date')
+    @api.depends('ticket_frequency', 'last_ticket_date', 'joining_date', 'first_contract_date', 'create_date')
     def _compute_ticket_due(self):
         today = fields.Date.context_today(self)
         for emp in self:
@@ -223,7 +242,7 @@ class HrEmployee(models.Model):
                 emp.ticket_due_flag = False
                 continue
 
-            ref_date = emp.last_ticket_date or (emp.create_date.date() if emp.create_date else today)
+            ref_date = emp.last_ticket_date or emp._get_effective_joining_date() or today
             years = 1 if emp.ticket_frequency == 'annual' else 2
             next_date = ref_date + relativedelta(years=years)
             emp.next_ticket_due_date = next_date

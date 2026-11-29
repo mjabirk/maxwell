@@ -35,6 +35,12 @@
                             class="btn-outline-warning"
                             invisible="not is_entry_locked or late_amendment_approved"
                             groups="contractor_core.group_contractor_project_manager"/>
+                    <button name="action_reopen_after_late_amendment"
+                            string="Reopen for Late Amendment"
+                            type="object"
+                            class="btn-warning"
+                            invisible="not late_amendment_approved or state in ('draft', 'declined')"
+                            groups="contractor_core.group_contractor_project_manager"/>
                     <field name="state" widget="statusbar" statusbar_visible="draft,submitted,pm_certified"/>
                 </header>
                 <sheet>
@@ -85,8 +91,8 @@
                         <group string="Physical Output &amp; Daily Accrual">
                             <field name="uom_id" readonly="state != 'draft'"/>
                             <field name="subcontractor_claimed_qty" readonly="state != 'draft'"/>
-                            <field name="site_verified_qty" readonly="state != 'draft'"/>
-                            <field name="agreed_unit_rate" widget="monetary" options="{'currency_field': 'currency_id'}" readonly="state != 'draft'"
+                            <field name="site_verified_qty" readonly="state not in ('draft', 'submitted')"/>
+                            <field name="agreed_unit_rate" widget="monetary" options="{'currency_field': 'currency_id'}" readonly="state not in ('draft', 'submitted')"
                                    groups="contractor_core.group_contractor_project_manager,contractor_core.group_contractor_accountant,contractor_core.group_contractor_manager"/>
                             <field name="accrued_subcontractor_cost" widget="monetary" options="{'currency_field': 'currency_id'}" readonly="1" class="oe_subtotal_footer_separator"
                                    groups="contractor_core.group_contractor_project_manager,contractor_core.group_contractor_accountant,contractor_core.group_contractor_manager"/>

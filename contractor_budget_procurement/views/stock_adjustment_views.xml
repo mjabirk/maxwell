@@ -63,7 +63,7 @@
                         <group string="Store Location &amp; Scope">
                             <field name="warehouse_id" readonly="state != 'draft'"/>
                             <field name="location_id" readonly="state != 'draft'"/>
-                            <field name="project_id"/>
+                            <field name="project_id" readonly="state != 'draft'"/>
                             <field name="company_id" groups="base.group_multi_company"/>
                             <field name="currency_id" invisible="1"/>
                         </group>

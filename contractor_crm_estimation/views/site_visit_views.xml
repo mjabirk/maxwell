@@ -47,14 +47,14 @@
                                        placeholder="Document terrain, accessibility, utility connections, structural condition, safety hazards..."
                                        nolabel="1"
                                        colspan="2"
-                                       readonly="state == 'completed'"/>
+                                       readonly="state != 'draft'"/>
                             </group>
                             <group string="Dimensional Survey &amp; Measurements">
                                 <field name="measurements"
                                        placeholder="Document lengths, widths, heights, square meters, cubic volume, boundary clearances..."
                                        nolabel="1"
                                        colspan="2"
-                                       readonly="state == 'completed'"/>
+                                       readonly="state != 'draft'"/>
                             </group>
                         </page>
                         <page string="Mandatory Site Uploads (Gate)" name="page_uploads">
@@ -63,10 +63,10 @@
                                 Both site photographs and CAD/sketches are mandatory before completing the inspection to unlock cost estimation.
                             </div>
                             <group>
-                                <field name="photo_ids" widget="many2many_binary" string="Site Photographs" readonly="state == 'completed'"/>
+                                <field name="photo_ids" widget="many2many_binary" string="Site Photographs" readonly="state != 'draft'"/>
                             </group>
                             <group>
-                                <field name="drawing_ids" widget="many2many_binary" string="As-Built / Site Sketches &amp; CAD Plans" readonly="state == 'completed'"/>
+                                <field name="drawing_ids" widget="many2many_binary" string="As-Built / Site Sketches &amp; CAD Plans" readonly="state != 'draft'"/>
                             </group>
                         </page>
                     </notebook>

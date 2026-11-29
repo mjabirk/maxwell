@@ -35,13 +35,13 @@
                 </header>
                 <sheet>
                     <div class="alert alert-info" role="alert" invisible="wip_classification != 'under_billing'">
-                        <strong>Under-Billing Position (Contract Asset / WIP):</strong> Physical earned revenue (%s %.2f) exceeds certified client billings (%s %.2f).
-                        A Contract Asset adjustment of %s %.2f is recognized in current assets.
+                        <strong>Under-Billing Position (Contract Asset / WIP):</strong> Physical earned revenue (<field name="earned_revenue_to_date" widget="monetary" readonly="1" class="oe_inline"/>) exceeds certified client billings (<field name="billed_to_date" widget="monetary" readonly="1" class="oe_inline"/>).
+                        Incremental GL adjustment required: <field name="adjustment_amount" widget="monetary" readonly="1" class="oe_inline"/>.
                     </div>
 
                     <div class="alert alert-warning" role="alert" invisible="wip_classification != 'over_billing'">
-                        <strong>Over-Billing Position (Contract Liability / Billings in Excess):</strong> Client billings (%s %.2f) exceed physical earned revenue (%s %.2f).
-                        A Contract Liability adjustment of %s %.2f is deferred in current liabilities.
+                        <strong>Over-Billing / Catch-Up Position:</strong> Certified billings (<field name="billed_to_date" widget="monetary" readonly="1" class="oe_inline"/>) exceed incremental earned position against earned revenue (<field name="earned_revenue_to_date" widget="monetary" readonly="1" class="oe_inline"/>).
+                        Incremental GL adjustment required: <field name="adjustment_amount" widget="monetary" readonly="1" class="oe_inline"/>.
                     </div>
 
                     <div class="oe_title">

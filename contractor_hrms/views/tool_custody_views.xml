@@ -61,6 +61,19 @@
                             class="btn btn-outline-primary"
                             invisible="status != 'assigned'"
                             groups="contractor_core.group_contractor_storekeeper,contractor_core.group_contractor_project_manager"/>
+                    <button name="action_complete_repair"
+                            string="Mark Repair Completed (Return to Store)"
+                            type="object"
+                            class="btn btn-success"
+                            invisible="status != 'under_repair'"
+                            groups="contractor_core.group_contractor_storekeeper,contractor_core.group_contractor_project_manager,contractor_core.group_contractor_manager"/>
+                    <button name="action_write_off"
+                            string="Write Off / Scrap Tool"
+                            type="object"
+                            class="btn btn-outline-danger"
+                            invisible="status not in ('in_store', 'under_repair')"
+                            confirm="Are you sure you want to scrap and permanently write off this tool asset?"
+                            groups="contractor_core.group_contractor_manager"/>
                     <button name="action_open_deduct_wizard"
                             string="Book Damage / Loss Deduction"
                             type="object"

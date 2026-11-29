@@ -77,14 +77,15 @@ class PayrollAutomation(models.Model):
     )
 
     def action_trigger_payroll(self):
-        automations = self.search([('active', '=', True)])
         today = fields.Date.today()
+        manual_trigger = bool(self)
+        automations = self if manual_trigger else self.search([('active', '=', True)])
         for automation in automations:
             automation = automation.with_company(automation.company_id)
             if not automation.schedule_date:
                 automation.schedule_date = today
 
-            if automation.schedule_date == today:
+            if manual_trigger or automation.schedule_date <= today:
                 # Calculate payroll dates for the previous month
                 first_day_of_current_month = today.replace(day=1)
                 date_end = first_day_of_current_month - timedelta(days=1)

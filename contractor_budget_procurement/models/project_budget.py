@@ -4,6 +4,25 @@ from odoo import models, fields, api, _
 from odoo.exceptions import AccessError, UserError, ValidationError
 
 
+_ACCOUNT_COST_HEAD_MAP = {
+    'labour': 'labour',
+    'material': 'material',
+    'legal': 'legal',
+    'misc': 'misc',
+    'subcontractor': 'subcontractor',
+    'equipment': 'misc',
+    'overhead': 'misc',
+}
+
+
+def _map_account_cost_head_category(account):
+    """Maps account.account.cost_head_category to a Project Master Budget cost_head."""
+    if not account:
+        return False
+    cat = getattr(account, 'cost_head_category', False)
+    return _ACCOUNT_COST_HEAD_MAP.get(cat, False)
+
+
 # =========================================================================
 # 1. Project Master Budget Extension
 # =========================================================================
@@ -59,6 +78,12 @@ class ContractorProjectBudget(models.Model):
                 lambda r: (r.state == 'manager_approved' and not r.requires_md_approval) or r.state == 'md_approved'
             )
             budget.total_internal_revisions = sum(approved_revs.mapped('revision_amount'))
+
+    @api.depends('line_ids.planned_amount', 'vo_line_ids.planned_cost', 'vo_line_ids.billed_amount', 'contract_amount', 'total_internal_revisions')
+    def _compute_budget_totals(self):
+        super()._compute_budget_totals()
+        for budget in self:
+            budget.total_revised_budget = (budget.total_revised_budget or 0.0) + (budget.total_internal_revisions or 0.0)
 
     @api.model
     def _refresh_project_consumption(self, project_ids):
@@ -324,25 +349,28 @@ class ContractorProjectBudgetLine(models.Model):
 
             # 1. Committed cost per block
             total_committed = 0.0
-            if btype == 'material':
-                if 'contractor.material.requisition.line' in self.env:
-                    open_mr_lines = self.env['contractor.material.requisition.line'].sudo().search([
-                        ('requisition_id.project_id', '=', project.id),
-                        ('requisition_id.state', 'in', ['approved', 'cs_in_progress', 'po_created']),
-                    ])
-                    open_mr_lines = open_mr_lines.filtered(
-                        lambda m: not any(po.state in ('purchase', 'done') for po in m.requisition_id.purchase_order_ids)
-                    )
-                    total_committed += sum(open_mr_lines.mapped('estimated_subtotal'))
+            if btype == 'material' and 'contractor.material.requisition.line' in self.env:
+                open_mr_lines = self.env['contractor.material.requisition.line'].sudo().search([
+                    ('requisition_id.project_id', '=', project.id),
+                    ('requisition_id.state', 'in', ['approved', 'cs_in_progress', 'po_created']),
+                ])
+                open_mr_lines = open_mr_lines.filtered(
+                    lambda m: not any(po.state in ('purchase', 'done') for po in m.requisition_id.purchase_order_ids)
+                )
+                total_committed += sum(open_mr_lines.mapped('estimated_subtotal'))
 
-                if 'purchase.order.line' in self.env:
-                    open_po_lines = self.env['purchase.order.line'].sudo().search([
-                        ('order_id.project_id', '=', project.id),
-                        ('order_id.state', 'in', ['purchase', 'done']),
-                    ])
-                    open_po_lines = open_po_lines.filtered(lambda p: p.qty_invoiced < p.product_qty)
-                    total_committed += sum((p.product_qty - p.qty_invoiced) * p.price_unit for p in open_po_lines)
-            elif btype == 'labour' and 'contractor.site.attendance.line' in self.env:
+            if 'purchase.order.line' in self.env:
+                open_po_lines = self.env['purchase.order.line'].sudo().search([
+                    ('order_id.project_id', '=', project.id),
+                    ('order_id.state', 'in', ['purchase', 'done']),
+                ])
+                open_po_lines = open_po_lines.filtered(
+                    lambda p: p.qty_invoiced < p.product_qty
+                    and (getattr(p, 'cost_head', False) or getattr(p.order_id, 'cost_head', False) or 'material') == btype
+                )
+                total_committed += sum((p.product_qty - p.qty_invoiced) * p.price_unit for p in open_po_lines)
+
+            if btype == 'labour' and 'contractor.site.attendance.line' in self.env:
                 pending_att = self.env['contractor.site.attendance.line'].sudo().search([
                     ('project_id', '=', project.id),
                     ('attendance_id.state', '=', 'submitted'),
@@ -356,7 +384,16 @@ class ContractorProjectBudgetLine(models.Model):
                 ('parent_state', '=', 'posted'),
                 ('account_id.internal_group', '=', 'expense'),
             ]
-            if not analytic_account_id:
+            if line.budget_id.company_id:
+                aml_domain.append(('company_id', '=', line.budget_id.company_id.id))
+            if analytic_account_id:
+                aml_domain.extend([
+                    '|', '|',
+                    ('project_id', '=', project.id),
+                    ('move_id.project_id', '=', project.id),
+                    ('analytic_distribution', '!=', False),
+                ])
+            else:
                 aml_domain.extend([
                     '|', ('project_id', '=', project.id), ('move_id.project_id', '=', project.id)
                 ])
@@ -365,12 +402,19 @@ class ContractorProjectBudgetLine(models.Model):
                 weight = 0.0
                 if analytic_account_id and aml.analytic_distribution and analytic_account_id in aml.analytic_distribution:
                     weight = (aml.analytic_distribution[analytic_account_id] or 0.0) / 100.0
-                elif aml.project_id.id == project.id or aml.move_id.project_id.id == project.id:
+                elif aml.project_id:
+                    weight = 1.0 if aml.project_id.id == project.id else 0.0
+                elif not aml.analytic_distribution and aml.move_id.project_id.id == project.id:
                     weight = 1.0
                 if not weight:
                     continue
 
-                aml_head = getattr(aml, 'cost_head', False) or 'material'
+                aml_head = (
+                    getattr(aml, 'cost_head', False)
+                    or _map_account_cost_head_category(aml.account_id)
+                    or (getattr(aml.purchase_line_id, 'cost_head', False) if aml.purchase_line_id else False)
+                    or 'material'
+                )
                 if aml_head == 'subcontractor' and not has_subcon_budget_line:
                     aml_head = 'misc'
                 if aml_head == btype:
@@ -621,6 +665,7 @@ class ContractorBudgetRevision(models.Model):
             return True
 
         self.budget_id._compute_revision_totals()
+        self.budget_id._compute_budget_totals()
         self.budget_id.line_ids._compute_line_amounts()
 
         self.message_post(
@@ -643,6 +688,7 @@ class ContractorBudgetRevision(models.Model):
             'approval_date': fields.Datetime.now(),
         })
         self.budget_id._compute_revision_totals()
+        self.budget_id._compute_budget_totals()
         self.budget_id.line_ids._compute_line_amounts()
 
         self.message_post(
@@ -671,6 +717,28 @@ class AccountMoveLineBudgetCostHead(models.Model):
         ('subcontractor', 'Subcontractor Package'),
     ], string='Budget Cost Head', index=True,
        help='Explicit cost-head classification used by the Project Master Budget consumption tracker.')
+
+    @api.onchange('account_id')
+    def _onchange_account_id_cost_head(self):
+        for line in self:
+            if not line.cost_head and line.account_id:
+                mapped = _map_account_cost_head_category(line.account_id)
+                if mapped:
+                    line.cost_head = mapped
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        acc_ids = {v['account_id'] for v in vals_list if not v.get('cost_head') and v.get('account_id')}
+        acc_map = {}
+        if acc_ids:
+            for acc in self.env['account.account'].browse(list(acc_ids)):
+                mapped = _map_account_cost_head_category(acc)
+                if mapped:
+                    acc_map[acc.id] = mapped
+        for vals in vals_list:
+            if not vals.get('cost_head') and vals.get('account_id') in acc_map:
+                vals['cost_head'] = acc_map[vals['account_id']]
+        return super().create(vals_list)
 
 
 class AccountMoveBudgetRefresh(models.Model):
