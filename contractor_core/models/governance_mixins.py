@@ -1035,9 +1035,146 @@ class StockRule(models.Model):
         return vals
 
 
-# --- 6.2B Project Analytic Account Governance ---
+# --- 6.2B Project Analytic Account & Deletion Governance ---
 class ProjectProjectGovernance(models.Model):
     _inherit = 'project.project'
+
+    _UNLINK_IGNORED_MODELS = frozenset({
+        'project.project',
+        'project.collaborator',
+        'sale.order',
+        'sale.order.line',
+        'contractor.approval.inbox',
+    })
+
+    def _get_project_unlink_blockers(self):
+        """Return a mapping {project_id: [reason, ...]} of links blocking deletion."""
+        if not self.ids:
+            return {}
+
+        blockers = {pid: [] for pid in self.ids}
+        projects_sudo = self.sudo()
+
+        # 1. Sales Order linkage (all paths: direct fields + reverse SO / SOL links)
+        so_names_by_proj = {pid: set() for pid in self.ids}
+        for proj in projects_sudo:
+            for fname in ('sale_order_id', 'reinvoiced_sale_order_id'):
+                if fname in proj._fields and proj[fname]:
+                    so_names_by_proj[proj.id].add(proj[fname].display_name)
+            if 'sale_line_id' in proj._fields and proj.sale_line_id:
+                sol = proj.sale_line_id
+                so_names_by_proj[proj.id].add(sol.order_id.display_name if sol.order_id else sol.display_name)
+
+        if 'sale.order' in self.env:
+            SaleOrder = self.env['sale.order']
+            if 'project_id' in SaleOrder._fields and SaleOrder._fields['project_id'].store:
+                linked_sos = SaleOrder.sudo().with_context(active_test=False).search([
+                    ('project_id', 'in', self.ids),
+                ])
+                for so in linked_sos:
+                    if so.project_id.id in so_names_by_proj:
+                        so_names_by_proj[so.project_id.id].add(so.display_name)
+
+        if 'sale.order.line' in self.env:
+            SaleOrderLine = self.env['sale.order.line']
+            if 'project_id' in SaleOrderLine._fields and SaleOrderLine._fields['project_id'].store:
+                linked_sols = SaleOrderLine.sudo().with_context(active_test=False).search([
+                    ('project_id', 'in', self.ids),
+                ])
+                for sol in linked_sols:
+                    if sol.project_id.id in so_names_by_proj:
+                        so_names_by_proj[sol.project_id.id].add(
+                            sol.order_id.display_name if sol.order_id else sol.display_name
+                        )
+
+        for pid, names in so_names_by_proj.items():
+            if names:
+                sorted_names = sorted(names)
+                shown = ', '.join(sorted_names[:5])
+                extra = _(' (+%d more)') % (len(sorted_names) - 5) if len(sorted_names) > 5 else ''
+                blockers[pid].append(
+                    _('Generated from / linked to Sales Order(s): %s%s') % (shown, extra)
+                )
+
+        # 2. Dynamic ORM scan of all concrete stored Many2one('project.project') links
+        for model_name in list(self.env.registry):
+            if model_name in self._UNLINK_IGNORED_MODELS:
+                continue
+            Model = self.env[model_name]
+            if Model._abstract or Model._transient or not Model._auto:
+                continue
+            m2o_fields = [
+                fname for fname, field in Model._fields.items()
+                if field.type == 'many2one' and field.comodel_name == 'project.project' and field.store
+            ]
+            if not m2o_fields:
+                continue
+
+            target_env = Model.sudo().with_context(active_test=False)
+            batch_domain = ['|'] * (len(m2o_fields) - 1) + [(fname, 'in', self.ids) for fname in m2o_fields]
+            if not target_env.search_count(batch_domain):
+                continue
+
+            label = Model._description or model_name
+            for proj in projects_sudo:
+                proj_domain = ['|'] * (len(m2o_fields) - 1) + [(fname, '=', proj.id) for fname in m2o_fields]
+                cnt = target_env.search_count(proj_domain)
+                if cnt:
+                    blockers[proj.id].append(f'{label} ({cnt})')
+
+        # 3. Analytic Account linkage (project.account_id)
+        analytic_map = {}
+        for proj in projects_sudo:
+            if proj.account_id:
+                analytic_map.setdefault(proj.account_id.id, []).append(proj.id)
+
+        if analytic_map:
+            analytic_ids = list(analytic_map.keys())
+            if 'account.analytic.line' in self.env:
+                aal_env = self.env['account.analytic.line'].sudo().with_context(active_test=False)
+                if aal_env.search_count([('account_id', 'in', analytic_ids)]):
+                    for acc_id, pids in analytic_map.items():
+                        cnt = aal_env.search_count([('account_id', '=', acc_id)])
+                        if cnt:
+                            for pid in pids:
+                                blockers[pid].append(_('Analytic Items (%d)') % cnt)
+
+            if 'account.move.line' in self.env:
+                aml_env = self.env['account.move.line'].sudo().with_context(active_test=False)
+                if aml_env.search_count([('analytic_distribution', 'in', analytic_ids)]):
+                    for acc_id, pids in analytic_map.items():
+                        cnt = aml_env.search_count([('analytic_distribution', 'in', [acc_id])])
+                        if cnt:
+                            for pid in pids:
+                                blockers[pid].append(_('Journal Items via Analytic Account (%d)') % cnt)
+
+        return blockers
+
+    def unlink(self):
+        """Prevent deleting projects generated from a Sales Order or linked to any record.
+        Runs before project.project.unlink() cascades to tasks.
+        """
+        if not (
+            self.env.context.get('module_uninstall')
+            or self.env.context.get('bypass_project_delete_check')
+        ):
+            blockers = self._get_project_unlink_blockers()
+            blocked_lines = []
+            for proj in self.sudo():
+                reasons = blockers.get(proj.id)
+                if reasons:
+                    code = getattr(proj, 'project_code', False)
+                    label = f'[{code}] {proj.display_name}' if code else proj.display_name
+                    blocked_lines.append(f'• {label}:\n  - ' + '\n  - '.join(reasons))
+            if blocked_lines:
+                raise UserError(_(
+                    'Deletion of linked or Sales-Order-generated projects is prohibited.\n\n'
+                    'The following project(s) cannot be deleted:\n%s\n\n'
+                    'Please archive the project instead of deleting it.'
+                ) % '\n'.join(blocked_lines))
+        if 'collaborator_ids' in self._fields:
+            self.sudo().mapped('collaborator_ids').unlink()
+        return super().unlink()
 
     def _get_or_create_project_analytic_account(self):
         """Ensures this project has an associated analytic account and returns it."""
