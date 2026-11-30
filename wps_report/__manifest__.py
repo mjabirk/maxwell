@@ -31,6 +31,7 @@
         'report/timeoff_report_reg.xml',
         'report/salary_certificate.xml',
         'data/wps_report_data.xml',
+        'data/hr_contract_salary_benefit_data.xml',
         'views/contractor_wps_menus.xml',
     ],
     'images': ['static/description/background.png'],

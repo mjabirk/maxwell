@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <data noupdate="1">
+        <!-- Benefit Types (Monthly vs Yearly) -->
+        <record id="benefit_type_wps_monthly_allowance" model="hr.contract.salary.benefit.type">
+            <field name="name">Monthly Allowance</field>
+            <field name="periodicity">monthly</field>
+        </record>
+
+        <record id="benefit_type_wps_yearly_allowance" model="hr.contract.salary.benefit.type">
+            <field name="name">Yearly Allowance / Cost</field>
+            <field name="periodicity">yearly</field>
+        </record>
+
+        <!-- Monthly Allowances (multiplied by 12 in final_yearly_costs) -->
+        <!-- Note: Replace hr.structure_type_employee if you use a custom Salary Structure Type -->
+        <record id="benefit_wps_accommodation" model="hr.contract.salary.benefit">
+            <field name="name">Accommodation Allowance</field>
+            <field name="benefit_type_id" ref="benefit_type_wps_monthly_allowance"/>
+            <field name="structure_type_id" ref="hr.structure_type_employee"/>
+            <field name="source">field</field>
+            <field name="res_field_id" ref="field_hr_version__accommodation_allowance"/>
+            <field name="cost_res_field_id" ref="field_hr_version__accommodation_allowance"/>
+        </record>
+
+        <record id="benefit_wps_food" model="hr.contract.salary.benefit">
+            <field name="name">Food Allowance</field>
+            <field name="benefit_type_id" ref="benefit_type_wps_monthly_allowance"/>
+            <field name="structure_type_id" ref="hr.structure_type_employee"/>
+            <field name="source">field</field>
+            <field name="res_field_id" ref="field_hr_version__food_allowance"/>
+            <field name="cost_res_field_id" ref="field_hr_version__food_allowance"/>
+        </record>
+
+        <record id="benefit_wps_transportation" model="hr.contract.salary.benefit">
+            <field name="name">Transportation Allowance</field>
+            <field name="benefit_type_id" ref="benefit_type_wps_monthly_allowance"/>
+            <field name="structure_type_id" ref="hr.structure_type_employee"/>
+            <field name="source">field</field>
+            <field name="res_field_id" ref="field_hr_version__transportation_allowance"/>
+            <field name="cost_res_field_id" ref="field_hr_version__transportation_allowance"/>
+        </record>
+
+        <record id="benefit_wps_other" model="hr.contract.salary.benefit">
+            <field name="name">Other Allowance</field>
+            <field name="benefit_type_id" ref="benefit_type_wps_monthly_allowance"/>
+            <field name="structure_type_id" ref="hr.structure_type_employee"/>
+            <field name="source">field</field>
+            <field name="res_field_id" ref="field_hr_version__other_allowance"/>
+            <field name="cost_res_field_id" ref="field_hr_version__other_allowance"/>
+        </record>
+
+        <!-- Yearly Costs (counted 1x in final_yearly_costs - remove if not needed) -->
+        <record id="benefit_wps_rp_charge" model="hr.contract.salary.benefit">
+            <field name="name">RP Charge</field>
+            <field name="benefit_type_id" ref="benefit_type_wps_yearly_allowance"/>
+            <field name="structure_type_id" ref="hr.structure_type_employee"/>
+            <field name="source">field</field>
+            <field name="res_field_id" ref="field_hr_version__rp_charge"/>
+            <field name="cost_res_field_id" ref="field_hr_version__rp_charge"/>
+        </record>
+
+        <record id="benefit_wps_air_ticket" model="hr.contract.salary.benefit">
+            <field name="name">Air Ticket</field>
+            <field name="benefit_type_id" ref="benefit_type_wps_yearly_allowance"/>
+            <field name="structure_type_id" ref="hr.structure_type_employee"/>
+            <field name="source">field</field>
+            <field name="res_field_id" ref="field_hr_version__air_ticket"/>
+            <field name="cost_res_field_id" ref="field_hr_version__air_ticket"/>
+        </record>
+    </data>
+</odoo>
