@@ -11,6 +11,11 @@
                             type="object"
                             class="btn-primary"
                             invisible="state != 'draft'"/>
+                    <button name="action_load_project_surplus_stock"
+                            string="Load Project Surplus Stock"
+                            type="object"
+                            class="btn-secondary"
+                            invisible="state != 'draft' or not project_id"/>
                     <button name="action_verify"
                             string="Verify Quantities &amp; Condition"
                             type="object"
@@ -46,6 +51,21 @@
                     <field name="state" widget="statusbar" statusbar_visible="draft,submitted,verified,approved,md_approved,executed"/>
                 </header>
                 <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button name="action_view_picking"
+                                type="object"
+                                class="oe_stat_button"
+                                icon="fa-truck"
+                                string="Stock Picking"
+                                invisible="not picking_id"/>
+                        <button name="action_view_cost_adjustment_move"
+                                type="object"
+                                class="oe_stat_button"
+                                icon="fa-book"
+                                string="Cost Adjustment JE"
+                                invisible="not cost_adjustment_move_id"
+                                groups="contractor_core.group_contractor_project_manager,contractor_core.group_contractor_accountant,contractor_core.group_contractor_manager"/>
+                    </div>
                     <div class="oe_title">
                         <label for="name" class="oe_edit_only" string="Disposition Reference"/>
                         <h1>

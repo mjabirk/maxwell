@@ -155,7 +155,12 @@
                 <filter string="PM Certified" name="pm_certified" domain="[('state', '=', 'pm_certified')]"/>
                 <filter string="Declined" name="declined" domain="[('state', '=', 'declined')]"/>
                 <separator/>
+                <filter string="Late Amendment Requested" name="late_amendment_requested" domain="[('late_amendment_requested', '=', True)]"/>
                 <filter string="Late Amendment Approved" name="late_amendment" domain="[('late_amendment_approved', '=', True)]"/>
+                <separator/>
+                <filter string="Today" name="today" domain="[('work_date', '=', context_today().strftime('%Y-%m-%d'))]"/>
+                <filter string="This Week (7d)" name="this_week" domain="[('work_date', '&gt;=', (context_today() - relativedelta(days=7)).strftime('%Y-%m-%d'))]"/>
+                <filter string="My Projects" name="my_projects" domain="[('project_id.user_id', '=', uid)]"/>
                 <group>
                     <filter string="Project" name="group_by_project" context="{'group_by': 'project_id'}"/>
                     <filter string="Crew Type" name="group_by_crew_type" context="{'group_by': 'crew_type'}"/>

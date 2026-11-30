@@ -89,6 +89,44 @@ class ContractorPettyCashFloat(models.Model):
         tracking=True,
         copy=False,
     )
+    voucher_count = fields.Integer(
+        string='Vouchers',
+        compute='_compute_float_smart_counts',
+    )
+    count_audit_count = fields.Integer(
+        string='Cash Counts',
+        compute='_compute_float_smart_counts',
+    )
+
+    @api.depends('voucher_ids', 'surprise_count_ids')
+    def _compute_float_smart_counts(self):
+        for rec in self:
+            rec.voucher_count = len(rec.voucher_ids)
+            rec.count_audit_count = len(rec.surprise_count_ids)
+
+    def action_view_vouchers(self):
+        """Opens disbursement vouchers associated with this petty cash float."""
+        self.ensure_one()
+        return {
+            'name': _('Disbursement Vouchers — %s') % self.name,
+            'type': 'ir.actions.act_window',
+            'res_model': 'contractor.petty.cash.voucher',
+            'view_mode': 'list,form',
+            'domain': [('float_id', '=', self.id)],
+            'context': {'default_float_id': self.id, 'default_project_id': self.project_id.id},
+        }
+
+    def action_view_cash_counts(self):
+        """Opens surprise cash count audits associated with this petty cash float."""
+        self.ensure_one()
+        return {
+            'name': _('Cash Count Audits — %s') % self.name,
+            'type': 'ir.actions.act_window',
+            'res_model': 'contractor.petty.cash.count',
+            'view_mode': 'list,form',
+            'domain': [('float_id', '=', self.id)],
+            'context': {'default_float_id': self.id},
+        }
 
     @api.depends('float_limit', 'voucher_ids.amount', 'voucher_ids.state')
     def _compute_current_balance(self):
@@ -311,6 +349,19 @@ class ContractorPettyCashVoucher(models.Model):
         if self.project_id and 'contractor.project.budget' in self.env:
             self.env['contractor.project.budget']._refresh_project_consumption(self.project_id.ids)
 
+    def action_view_account_move(self):
+        """Opens the journal entry generated when this petty cash voucher was disbursed."""
+        self.ensure_one()
+        if not self.move_id:
+            raise UserError(_("No journal entry has been posted for voucher '%s'.") % self.name)
+        return {
+            'name': _('Voucher Journal Entry — %s') % self.name,
+            'type': 'ir.actions.act_window',
+            'res_model': 'account.move',
+            'view_mode': 'form',
+            'res_id': self.move_id.id,
+        }
+
 
 class ContractorPettyCashCount(models.Model):
     _name = 'contractor.petty.cash.count'
@@ -405,19 +456,20 @@ class ContractorPettyCashCount(models.Model):
             rec.variance_amount = rec.physical_cash_counted - rec.expected_cash_balance
 
     def _escalate_if_discrepancy(self):
-        mgr_group = self.env.ref('contractor_core.group_contractor_manager', raise_if_not_found=False)
-        md_group = self.env.ref('contractor_core.group_contractor_md', raise_if_not_found=False)
         for rec in self:
             if abs(rec.variance_amount or 0.0) <= 0.01:
                 continue
             prior_discrepancies = rec.float_id.surprise_count_ids.filtered(
                 lambda c: c.id != rec.id and abs(c.variance_amount or 0.0) > 0.01
             )
-            partners = mgr_group.user_ids.mapped('partner_id') if mgr_group else self.env['res.partner']
+            partners = self.env['res.users']._get_contractor_group_users(
+                'contractor_core.group_contractor_manager', company=rec.company_id
+            ).mapped('partner_id')
             if prior_discrepancies:
                 rec.float_id.sudo().write({'repeated_discrepancy_flag': True})
-                if md_group:
-                    partners |= md_group.user_ids.mapped('partner_id')
+                partners |= self.env['res.users']._get_contractor_group_users(
+                    'contractor_core.group_contractor_md', company=rec.company_id
+                ).mapped('partner_id')
                 rec.float_id.message_post(
                     body=Markup(_(
                         "<strong>REPEATED Petty Cash Discrepancy Escalation (MD Alert):</strong> "
@@ -1062,6 +1114,32 @@ class ContractorAccountingProvision(models.Model):
         )
         return True
 
+    def action_view_account_move(self):
+        """Opens the posted accounting provision journal entry."""
+        self.ensure_one()
+        if not self.move_id:
+            raise UserError(_("No journal entry has been posted for provision '%s'.") % self.name)
+        return {
+            'name': _('Provision Journal Entry — %s') % self.name,
+            'type': 'ir.actions.act_window',
+            'res_model': 'account.move',
+            'view_mode': 'form',
+            'res_id': self.move_id.id,
+        }
+
+    def action_view_reversal_move(self):
+        """Opens the reversal journal entry posted for this provision."""
+        self.ensure_one()
+        if not self.reversal_move_id:
+            raise UserError(_("No reversal journal entry has been posted for provision '%s'.") % self.name)
+        return {
+            'name': _('Reversal Journal Entry — %s') % self.name,
+            'type': 'ir.actions.act_window',
+            'res_model': 'account.move',
+            'view_mode': 'form',
+            'res_id': self.reversal_move_id.id,
+        }
+
     def write(self, vals):
         allowed_meta_fields = {
             'message_follower_ids', 'message_ids', 'activity_ids',
@@ -1436,6 +1514,19 @@ class ContractorEmployeeAdvance(models.Model):
                 'default_action_type': 'decline',
                 'default_target_state': 'declined',
             },
+        }
+
+    def action_view_account_move(self):
+        """Opens the disbursement journal entry posted for this employee advance."""
+        self.ensure_one()
+        if not self.account_move_id:
+            raise UserError(_("No journal entry has been posted for employee advance '%s'.") % self.name)
+        return {
+            'name': _('Advance Journal Entry — %s') % self.name,
+            'type': 'ir.actions.act_window',
+            'res_model': 'account.move',
+            'view_mode': 'form',
+            'res_id': self.account_move_id.id,
         }
 
 

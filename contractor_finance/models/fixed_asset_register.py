@@ -180,6 +180,10 @@ class ContractorFixedAsset(models.Model):
         compute='_compute_depreciation_summary',
         store=True,
     )
+    depreciation_move_count = fields.Integer(
+        string='Depreciation Journal Entries',
+        compute='_compute_depreciation_move_count',
+    )
 
     # Asset Disposal & Impairment
     disposal_date = fields.Date(
@@ -297,6 +301,39 @@ class ContractorFixedAsset(models.Model):
 
         self.write({'depreciation_line_ids': lines})
         return True
+
+    @api.depends('depreciation_line_ids.move_id')
+    def _compute_depreciation_move_count(self):
+        for rec in self:
+            rec.depreciation_move_count = len(rec.depreciation_line_ids.mapped('move_id'))
+
+    def action_view_depreciation_moves(self):
+        """Opens all posted depreciation journal entries linked to this fixed asset."""
+        self.ensure_one()
+        moves = self.depreciation_line_ids.mapped('move_id')
+        action = {
+            'name': _('Depreciation Journal Entries — %s') % self.asset_code,
+            'type': 'ir.actions.act_window',
+            'res_model': 'account.move',
+            'view_mode': 'list,form',
+            'domain': [('id', 'in', moves.ids)],
+        }
+        if len(moves) == 1:
+            action.update({'view_mode': 'form', 'res_id': moves.id})
+        return action
+
+    def action_view_disposal_move(self):
+        """Opens the disposal or write-off journal entry for this fixed asset."""
+        self.ensure_one()
+        if not self.disposal_move_id:
+            raise UserError(_("No disposal journal entry has been posted for asset '%s'.") % self.name)
+        return {
+            'name': _('Disposal Journal Entry — %s') % self.asset_code,
+            'type': 'ir.actions.act_window',
+            'res_model': 'account.move',
+            'view_mode': 'form',
+            'res_id': self.disposal_move_id.id,
+        }
 
     def action_confirm(self):
         """Validates GL configuration, purchase/handover documentation, capitalization threshold, and activates asset running schedule."""
@@ -864,6 +901,19 @@ class ContractorAssetVerification(models.Model):
         if any(rec.state == 'adjusted' for rec in self) and not set(vals.keys()).issubset(allowed_meta_fields):
             raise UserError(_("Adjusted Asset Verifications are locked and cannot be modified."))
         return super().write(vals)
+
+    def action_view_adjustment_move(self):
+        """Opens the impairment / write-off adjustment journal entry created by this verification."""
+        self.ensure_one()
+        if not self.adjustment_move_id:
+            raise UserError(_("No impairment adjustment journal entry has been posted for '%s'.") % self.name)
+        return {
+            'name': _('Impairment Adjustment Entry — %s') % self.name,
+            'type': 'ir.actions.act_window',
+            'res_model': 'account.move',
+            'view_mode': 'form',
+            'res_id': self.adjustment_move_id.id,
+        }
 
 
 class ContractorAssetVerificationLine(models.Model):

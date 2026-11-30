@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+<?xml version='1.0' encoding='UTF-8'?>
 <odoo>
 
     <!-- Lead Pipeline Funnel Analysis List View -->
@@ -15,8 +15,9 @@
                 <field name="contractor_state"/>
                 <field name="enquiry_date"/>
                 <field name="has_completed_site_visit"/>
-                <field name="expected_revenue"/>
+                <field name="expected_revenue" sum="Total"/>
                 <field name="company_id"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -57,6 +58,12 @@
                 <field name="user_id"/>
                 <field name="assigned_manager_id"/>
                 <field name="source_id"/>
+                <separator/>
+                <filter name="site_visit_done" string="Site Visit Completed" domain="[('has_completed_site_visit', '=', True)]"/>
+                <filter name="won" string="Won Leads" domain="[('contractor_state', '=', 'won')]"/>
+                <filter name="active_pipeline" string="Active Pipeline" domain="[('contractor_state', 'in', ('open', 'site_visit', 'quoted', 'sent_to_client', 'negotiation'))]"/>
+                <filter name="enquiry_date_filter" string="Enquiry Date" date="enquiry_date"/>
+                <separator/>
                 <group>
                     <filter string="Lead / Enquiry" name="group_by_lead_id" context="{'group_by': 'lead_id'}"/>
                     <filter string="Client / Prospect" name="group_by_partner_id" context="{'group_by': 'partner_id'}"/>
@@ -84,11 +91,11 @@
                 <field name="user_id"/>
                 <field name="period_month"/>
                 <field name="value_band"/>
-                <field name="total_leads"/>
-                <field name="won_leads"/>
-                <field name="lost_leads"/>
+                <field name="total_leads" sum="Total"/>
+                <field name="won_leads" sum="Total"/>
+                <field name="lost_leads" sum="Total"/>
                 <field name="win_rate_pct"/>
-                <field name="total_won_value"/>
+                <field name="total_won_value" sum="Total"/>
                 <field name="company_id"/>
             </list>
         </field>
@@ -159,9 +166,10 @@
                 <field name="assigned_manager_id"/>
                 <field name="contractor_state"/>
                 <field name="lost_reason"/>
-                <field name="expected_revenue"/>
+                <field name="expected_revenue" sum="Total"/>
                 <field name="lost_date"/>
                 <field name="company_id"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -202,6 +210,11 @@
                 <field name="user_id"/>
                 <field name="assigned_manager_id"/>
                 <field name="contractor_state"/>
+                <separator/>
+                <filter name="lost" string="Lost" domain="[('contractor_state', '=', 'lost')]"/>
+                <filter name="declined" string="Declined" domain="[('contractor_state', '=', 'declined')]"/>
+                <filter name="lost_date_filter" string="Lost / Declined Date" date="lost_date"/>
+                <separator/>
                 <group>
                     <filter string="Lead Reference" name="group_by_lead_id" context="{'group_by': 'lead_id'}"/>
                     <filter string="Client" name="group_by_partner_id" context="{'group_by': 'partner_id'}"/>
@@ -235,8 +248,9 @@
                 <field name="approval_hours"/>
                 <field name="is_sla_breached"/>
                 <field name="contractor_quote_state"/>
-                <field name="proposed_quotation_value"/>
+                <field name="proposed_quotation_value" sum="Total"/>
                 <field name="company_id"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -277,6 +291,11 @@
                 <field name="user_id"/>
                 <field name="original_engineer_id"/>
                 <field name="is_sla_breached"/>
+                <separator/>
+                <filter name="sla_breached" string="SLA Breached" domain="[('is_sla_breached', '=', True)]"/>
+                <filter name="submitted" string="Pending Approval" domain="[('contractor_quote_state', '=', 'submitted')]"/>
+                <filter name="submitted_date_filter" string="Submitted Date" date="submitted_date"/>
+                <separator/>
                 <group>
                     <filter string="Quotation" name="group_by_order_id" context="{'group_by': 'order_id'}"/>
                     <filter string="Client" name="group_by_partner_id" context="{'group_by': 'partner_id'}"/>
@@ -307,9 +326,10 @@
                 <field name="client_dispatch_datetime"/>
                 <field name="days_outstanding"/>
                 <field name="ageing_bucket"/>
-                <field name="proposed_quotation_value"/>
+                <field name="proposed_quotation_value" sum="Total"/>
                 <field name="contractor_quote_state"/>
                 <field name="company_id"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -350,6 +370,10 @@
                 <field name="user_id"/>
                 <field name="ageing_bucket"/>
                 <field name="contractor_quote_state"/>
+                <separator/>
+                <filter name="over_45" string="Over 45 Days" domain="[('ageing_bucket', '=', 'bucket_over45')]"/>
+                <filter name="under_neg" string="Under Negotiation" domain="[('contractor_quote_state', '=', 'under_negotiation')]"/>
+                <separator/>
                 <group>
                     <filter string="Quotation Reference" name="group_by_order_id" context="{'group_by': 'order_id'}"/>
                     <filter string="Client" name="group_by_partner_id" context="{'group_by': 'partner_id'}"/>
@@ -381,8 +405,9 @@
                 <field name="acceptance_date"/>
                 <field name="conversion_days"/>
                 <field name="is_benchmark_exceeded"/>
-                <field name="proposed_quotation_value"/>
+                <field name="proposed_quotation_value" sum="Total"/>
                 <field name="company_id"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -423,6 +448,10 @@
                 <field name="user_id"/>
                 <field name="is_benchmark_exceeded"/>
                 <field name="company_id"/>
+                <separator/>
+                <filter name="benchmark_exceeded" string="Benchmark Exceeded" domain="[('is_benchmark_exceeded', '=', True)]"/>
+                <filter name="acceptance_date_filter" string="Acceptance Date" date="acceptance_date"/>
+                <separator/>
                 <group>
                     <filter string="Converted Quotation" name="group_by_order_id" context="{'group_by': 'order_id'}"/>
                     <filter string="Client" name="group_by_partner_id" context="{'group_by': 'partner_id'}"/>
@@ -453,9 +482,10 @@
                 <field name="approved_date"/>
                 <field name="days_since_approval"/>
                 <field name="contractor_quote_state"/>
-                <field name="proposed_quotation_value"/>
+                <field name="proposed_quotation_value" sum="Total"/>
                 <field name="margin_percent"/>
                 <field name="company_id"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -496,6 +526,10 @@
                 <field name="user_id"/>
                 <field name="contractor_quote_state"/>
                 <field name="company_id"/>
+                <separator/>
+                <filter name="pending_release" string="Approved Pending Release" domain="[('contractor_quote_state', '=', 'approved_pending_release')]"/>
+                <filter name="sent_client" string="Sent to Client" domain="[('contractor_quote_state', 'in', ('sent_to_client', 'under_negotiation'))]"/>
+                <separator/>
                 <group>
                     <filter string="Quotation" name="group_by_order_id" context="{'group_by': 'order_id'}"/>
                     <filter string="Client" name="group_by_partner_id" context="{'group_by': 'partner_id'}"/>
@@ -523,11 +557,12 @@
                 <field name="order_id"/>
                 <field name="partner_id"/>
                 <field name="version_number"/>
-                <field name="total_estimated_cost"/>
-                <field name="margin_amount"/>
-                <field name="proposed_quotation_value"/>
+                <field name="total_estimated_cost" sum="Total"/>
+                <field name="margin_amount" sum="Total"/>
+                <field name="proposed_quotation_value" sum="Total"/>
                 <field name="effective_margin_pct"/>
                 <field name="company_id"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -595,8 +630,9 @@
                 <field name="create_date"/>
                 <field name="stagnation_days"/>
                 <field name="is_stagnant_alert"/>
-                <field name="total_estimated_cost"/>
+                <field name="total_estimated_cost" sum="Total"/>
                 <field name="company_id"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -637,6 +673,9 @@
                 <field name="user_id"/>
                 <field name="is_stagnant_alert"/>
                 <field name="company_id"/>
+                <separator/>
+                <filter name="stagnant" string="Stagnant Alerts" domain="[('is_stagnant_alert', '=', True)]"/>
+                <separator/>
                 <group>
                     <filter string="Draft Quotation" name="group_by_order_id" context="{'group_by': 'order_id'}"/>
                     <filter string="Client" name="group_by_partner_id" context="{'group_by': 'partner_id'}"/>
@@ -664,16 +703,17 @@
                 <field name="order_id"/>
                 <field name="partner_id"/>
                 <field name="user_id"/>
-                <field name="total_labour_cost"/>
-                <field name="total_material_cost"/>
-                <field name="total_legal_cost"/>
-                <field name="total_misc_cost"/>
-                <field name="total_estimated_cost"/>
-                <field name="margin_amount"/>
+                <field name="total_labour_cost" sum="Total"/>
+                <field name="total_material_cost" sum="Total"/>
+                <field name="total_legal_cost" sum="Total"/>
+                <field name="total_misc_cost" sum="Total"/>
+                <field name="total_estimated_cost" sum="Total"/>
+                <field name="margin_amount" sum="Total"/>
                 <field name="effective_margin_pct"/>
-                <field name="proposed_quotation_value"/>
+                <field name="proposed_quotation_value" sum="Total"/>
                 <field name="contractor_quote_state"/>
                 <field name="company_id"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -714,6 +754,10 @@
                 <field name="user_id"/>
                 <field name="contractor_quote_state"/>
                 <field name="company_id"/>
+                <separator/>
+                <filter name="won_converted" string="Accepted / Converted" domain="[('contractor_quote_state', 'in', ('accepted', 'converted'))]"/>
+                <filter name="active_quotes" string="Active Quotations" domain="[('contractor_quote_state', 'in', ('draft', 'submitted', 'approved_pending_release', 'sent_to_client', 'under_negotiation'))]"/>
+                <separator/>
                 <group>
                     <filter string="Quotation" name="group_by_order_id" context="{'group_by': 'order_id'}"/>
                     <filter string="Client" name="group_by_partner_id" context="{'group_by': 'partner_id'}"/>
@@ -744,8 +788,9 @@
                 <field name="client_dispatch_datetime"/>
                 <field name="release_hours"/>
                 <field name="is_sla_breached"/>
-                <field name="proposed_quotation_value"/>
+                <field name="proposed_quotation_value" sum="Total"/>
                 <field name="company_id"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -785,6 +830,9 @@
                 <field name="partner_id"/>
                 <field name="is_sla_breached"/>
                 <field name="company_id"/>
+                <separator/>
+                <filter name="sla_breached" string="SLA Breached" domain="[('is_sla_breached', '=', True)]"/>
+                <separator/>
                 <group>
                     <filter string="Approved Quotation" name="group_by_order_id" context="{'group_by': 'order_id'}"/>
                     <filter string="Client" name="group_by_partner_id" context="{'group_by': 'partner_id'}"/>
@@ -815,8 +863,9 @@
                 <field name="approved_date"/>
                 <field name="hours_pending"/>
                 <field name="is_overdue"/>
-                <field name="proposed_quotation_value"/>
+                <field name="proposed_quotation_value" sum="Total"/>
                 <field name="company_id"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -857,6 +906,9 @@
                 <field name="user_id"/>
                 <field name="is_overdue"/>
                 <field name="company_id"/>
+                <separator/>
+                <filter name="overdue" string="Overdue (&gt; SLA)" domain="[('is_overdue', '=', True)]"/>
+                <separator/>
                 <group>
                     <filter string="Quotation" name="group_by_order_id" context="{'group_by': 'order_id'}"/>
                     <filter string="Client" name="group_by_partner_id" context="{'group_by': 'partner_id'}"/>
@@ -885,13 +937,14 @@
                 <field name="project_id"/>
                 <field name="order_id"/>
                 <field name="reason_type"/>
-                <field name="total_estimated_cost"/>
-                <field name="margin_amount"/>
-                <field name="total_vo_value"/>
+                <field name="total_estimated_cost" sum="Total"/>
+                <field name="margin_amount" sum="Total"/>
+                <field name="total_vo_value" sum="Total"/>
                 <field name="timeline_impact_days"/>
                 <field name="state"/>
                 <field name="create_date"/>
                 <field name="company_id"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -932,6 +985,10 @@
                 <field name="order_id"/>
                 <field name="reason_type"/>
                 <field name="state"/>
+                <separator/>
+                <filter name="approved_vos" string="Client Accepted / Integrated" domain="[('state', 'in', ('client_accepted', 'integrated'))]"/>
+                <filter name="pending_vos" string="Pending Approval" domain="[('state', 'in', ('submitted', 'manager_approved', 'md_approved'))]"/>
+                <separator/>
                 <group>
                     <filter string="VO Reference" name="group_by_vo_id" context="{'group_by': 'vo_id'}"/>
                     <filter string="Project" name="group_by_project_id" context="{'group_by': 'project_id'}"/>
@@ -963,8 +1020,9 @@
                 <field name="approval_hours"/>
                 <field name="requires_md_approval"/>
                 <field name="state"/>
-                <field name="total_vo_value"/>
+                <field name="total_vo_value" sum="Total"/>
                 <field name="company_id"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -1005,6 +1063,10 @@
                 <field name="requires_md_approval"/>
                 <field name="state"/>
                 <field name="company_id"/>
+                <separator/>
+                <filter name="md_required" string="MD Approval Required" domain="[('requires_md_approval', '=', True)]"/>
+                <filter name="pending_approval" string="Pending Approval" domain="[('state', 'in', ('submitted', 'manager_approved', 'md_approved'))]"/>
+                <separator/>
                 <group>
                     <filter string="VO Reference" name="group_by_vo_id" context="{'group_by': 'vo_id'}"/>
                     <filter string="Project" name="group_by_project_id" context="{'group_by': 'project_id'}"/>
@@ -1031,11 +1093,12 @@
             <list string="Cumulative VO-to-Contract Value Ratio" create="false" edit="false" delete="false">
                 <field name="project_id"/>
                 <field name="partner_id"/>
-                <field name="original_contract_value"/>
-                <field name="total_vo_value"/>
+                <field name="original_contract_value" sum="Total"/>
+                <field name="total_vo_value" sum="Total"/>
                 <field name="cumulative_vo_ratio"/>
                 <field name="is_critical_expansion"/>
                 <field name="company_id"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -1075,6 +1138,9 @@
                 <field name="partner_id"/>
                 <field name="is_critical_expansion"/>
                 <field name="company_id"/>
+                <separator/>
+                <filter name="critical_expansion" string="Critical VO Expansion" domain="[('is_critical_expansion', '=', True)]"/>
+                <separator/>
                 <group>
                     <filter string="Project" name="group_by_project_id" context="{'group_by': 'project_id'}"/>
                     <filter string="Client" name="group_by_partner_id" context="{'group_by': 'partner_id'}"/>
@@ -1104,10 +1170,11 @@
                 <field name="partner_id"/>
                 <field name="reason_type"/>
                 <field name="scope_description"/>
-                <field name="total_vo_value"/>
+                <field name="total_vo_value" sum="Total"/>
                 <field name="state"/>
                 <field name="write_date"/>
                 <field name="company_id"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -1148,6 +1215,10 @@
                 <field name="partner_id"/>
                 <field name="reason_type"/>
                 <field name="state"/>
+                <separator/>
+                <filter name="declined_only" string="Declined Only" domain="[('state', '=', 'declined')]"/>
+                <filter name="withdrawn_only" string="Withdrawn Only" domain="[('state', '=', 'withdrawn')]"/>
+                <separator/>
                 <group>
                     <filter string="VO Reference" name="group_by_vo_id" context="{'group_by': 'vo_id'}"/>
                     <filter string="Project" name="group_by_project_id" context="{'group_by': 'project_id'}"/>

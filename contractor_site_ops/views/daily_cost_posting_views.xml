@@ -119,6 +119,14 @@
         <field name="model">contractor.daily.cost.posting</field>
         <field name="arch" type="xml">
             <list string="Daily Cost Postings" default_order="cost_date desc">
+                <header>
+                    <button name="action_run_daily_completeness_check"
+                            string="Daily Completeness Check"
+                            type="object"
+                            display="always"
+                            class="btn-secondary"
+                            groups="contractor_core.group_contractor_project_manager,contractor_core.group_contractor_accountant,contractor_core.group_contractor_manager"/>
+                </header>
                 <field name="name"/>
                 <field name="project_id"/>
                 <field name="cost_date"/>
@@ -230,6 +238,10 @@
                 <filter string="Draft" name="draft" domain="[('state', '=', 'draft')]"/>
                 <filter string="Posted" name="posted" domain="[('state', '=', 'posted')]"/>
                 <filter string="Correction Requested" name="correction_requested" domain="[('state', '=', 'correction_requested')]"/>
+                <separator/>
+                <filter string="Today" name="today" domain="[('cost_date', '=', context_today().strftime('%Y-%m-%d'))]"/>
+                <filter string="This Week (7d)" name="this_week" domain="[('cost_date', '&gt;=', (context_today() - relativedelta(days=7)).strftime('%Y-%m-%d'))]"/>
+                <filter string="My Projects" name="my_projects" domain="[('project_id.user_id', '=', uid)]"/>
                 <group>
                     <filter string="Project" name="group_by_project" context="{'group_by': 'project_id'}"/>
                     <filter string="Status" name="group_by_state" context="{'group_by': 'state'}"/>
@@ -276,6 +288,16 @@
                 Daily Project Cost Postings generated automatically from site attendance, material consumption, and certified work logs.
             </p>
         </field>
+    </record>
+
+    <record id="action_bulk_post_selected_dcps" model="ir.actions.server">
+        <field name="name">Bulk Post Selected DCPs</field>
+        <field name="model_id" ref="model_contractor_daily_cost_posting"/>
+        <field name="binding_model_id" ref="model_contractor_daily_cost_posting"/>
+        <field name="binding_view_types">list</field>
+        <field name="group_ids" eval="[(4, ref('contractor_core.group_contractor_accountant'))]"/>
+        <field name="state">code</field>
+        <field name="code">action = records.action_bulk_post_selected()</field>
     </record>
 
     <record id="view_contractor_cost_correction_request_search" model="ir.ui.view">

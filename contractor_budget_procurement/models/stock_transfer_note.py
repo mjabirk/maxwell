@@ -325,6 +325,64 @@ class ContractorStockTransferNote(models.Model):
         readonly=True,
         copy=False,
     )
+
+    def _resolve_project_internal_location(self, project):
+        if not project:
+            return False
+        loc = self.env['stock.location'].search([
+            ('usage', '=', 'internal'),
+            ('project_id', '=', project.id),
+        ], limit=1)
+        if not loc:
+            wh = self.env['stock.warehouse'].search([('project_id', '=', project.id)], limit=1)
+            loc = wh.lot_stock_id if wh else False
+        return loc
+
+    @api.onchange('donor_project_id')
+    def _onchange_donor_project_id_defaults(self):
+        if not self.donor_project_id:
+            return
+        loc = self._resolve_project_internal_location(self.donor_project_id)
+        if loc:
+            self.donor_location_id = loc
+        if not self.donor_engineer_id and self.donor_project_id.user_id:
+            self.donor_engineer_id = self.donor_project_id.user_id
+
+    @api.onchange('receiving_project_id')
+    def _onchange_receiving_project_id_defaults(self):
+        if not self.receiving_project_id:
+            return
+        loc = self._resolve_project_internal_location(self.receiving_project_id)
+        if loc:
+            self.receiving_location_id = loc
+
+    def action_view_picking(self):
+        self.ensure_one()
+        if not self.picking_id:
+            return {'type': 'ir.actions.act_window_close'}
+        return {
+            'type': 'ir.actions.act_window',
+            'name': self.picking_id.display_name,
+            'res_model': 'stock.picking',
+            'res_id': self.picking_id.id,
+            'view_mode': 'form',
+            'views': [(False, 'form')],
+            'target': 'current',
+        }
+
+    def action_view_account_move(self):
+        self.ensure_one()
+        if not self.account_move_id:
+            return {'type': 'ir.actions.act_window_close'}
+        return {
+            'type': 'ir.actions.act_window',
+            'name': self.account_move_id.display_name,
+            'res_model': 'account.move',
+            'res_id': self.account_move_id.id,
+            'view_mode': 'form',
+            'views': [(False, 'form')],
+            'target': 'current',
+        }
     reason = fields.Text(
         string='Transfer Justification',
         required=True,
@@ -428,21 +486,19 @@ class ContractorStockTransferNote(models.Model):
 
         self.with_context(bypass_state_lock=True).write({'state': 'donor_approved'})
 
-        # Notify Contractor Manager
-        group_mgr = self.env.ref('contractor_core.group_contractor_manager', raise_if_not_found=False)
-        if group_mgr:
-            for user in (group_mgr.all_user_ids | group_mgr.user_ids).filtered(lambda u: u.active):
-                self.env['mail.activity'].create({
-                    'activity_type_id': self.env.ref('mail.mail_activity_data_todo').id,
-                    'res_model_id': self.env['ir.model']._get_id('contractor.stock.transfer.note'),
-                    'res_id': self.id,
-                    'user_id': user.id,
-                    'summary': f"Final Approval Required: STN {self.name}",
-                    'note': _("Donor site engineer approved transfer from %s to %s. Awaiting Contractor Manager authorization.") % (
-                        self.donor_project_id.name, self.receiving_project_id.name
-                    ),
-                    'date_deadline': fields.Date.context_today(self),
-                })
+        # Notify Contractor Manager (company-scoped)
+        for user in self.env['res.users']._get_contractor_group_users('contractor_core.group_contractor_manager', company=self.company_id):
+            self.env['mail.activity'].create({
+                'activity_type_id': self.env.ref('mail.mail_activity_data_todo').id,
+                'res_model_id': self.env['ir.model']._get_id('contractor.stock.transfer.note'),
+                'res_id': self.id,
+                'user_id': user.id,
+                'summary': f"Final Approval Required: STN {self.name}",
+                'note': _("Donor site engineer approved transfer from %s to %s. Awaiting Contractor Manager authorization.") % (
+                    self.donor_project_id.name, self.receiving_project_id.name
+                ),
+                'date_deadline': fields.Date.context_today(self),
+            })
 
         self.message_post(
             body=Markup(_("<strong>Donor Approval Granted:</strong> Released by %s. Forwarded to Contractor Manager.")) % self.env.user.name,
@@ -462,6 +518,7 @@ class ContractorStockTransferNote(models.Model):
             'state': 'approved',
             'manager_id': self.env.user.id,
         })
+        self.env['res.users']._complete_contractor_todo_activities(self, feedback=_("Manager approved STN transfer."))
         self.message_post(
             body=Markup(_("<strong>Manager Approval Granted:</strong> STN authorized by %s. Ready for execution.")) % self.env.user.name,
             message_type='notification',
@@ -590,6 +647,7 @@ class ContractorStockTransferNote(models.Model):
             'picking_id': picking.id if picking else False,
             'account_move_id': move_rec.id if move_rec else False,
         })
+        self.env['res.users']._complete_contractor_todo_activities(self, feedback=_("STN executed."))
 
         proj_ids = [p for p in (self.donor_project_id.id, self.receiving_project_id.id) if p]
         if proj_ids:

@@ -205,20 +205,18 @@ class ContractorLabourCostAdjustment(models.Model):
             raise UserError(_("Please provide a thorough technical justification for this cost adjustment (minimum 15 characters)."))
 
         self.with_context(bypass_state_lock=True).write({'state': 'submitted'})
-        group_mgr = self.env.ref('contractor_core.group_contractor_manager', raise_if_not_found=False)
-        if group_mgr:
-            for user in (group_mgr.all_user_ids | group_mgr.user_ids).filtered(lambda u: u.active):
-                self.env['mail.activity'].create({
-                    'activity_type_id': self.env.ref('mail.mail_activity_data_todo').id,
-                    'res_model_id': self.env['ir.model']._get_id('contractor.labour.cost.adjustment'),
-                    'res_id': self.id,
-                    'user_id': user.id,
-                    'summary': f"Approve Labour Cost Adjustment: {self.name}",
-                    'note': _("Adjustment of %s %.2f for %s on project %s.") % (
-                        self.currency_id.symbol or '', self.amount_adjustment, self.employee_id.name, self.project_id.name
-                    ),
-                    'date_deadline': fields.Date.context_today(self),
-                })
+        for user in self.env['res.users']._get_contractor_group_users('contractor_core.group_contractor_manager', company=self.company_id):
+            self.env['mail.activity'].create({
+                'activity_type_id': self.env.ref('mail.mail_activity_data_todo').id,
+                'res_model_id': self.env['ir.model']._get_id('contractor.labour.cost.adjustment'),
+                'res_id': self.id,
+                'user_id': user.id,
+                'summary': f"Approve Labour Cost Adjustment: {self.name}",
+                'note': _("Adjustment of %s %.2f for %s on project %s.") % (
+                    self.currency_id.symbol or '', self.amount_adjustment, self.employee_id.name, self.project_id.name
+                ),
+                'date_deadline': fields.Date.context_today(self),
+            })
 
         self.message_post(
             body=Markup(_("<strong>Adjustment Submitted:</strong> Dispatched to Contractor Manager for sign-off.")),
@@ -242,6 +240,7 @@ class ContractorLabourCostAdjustment(models.Model):
             'approval_date': fields.Datetime.now(),
             'account_move_id': move.id if move else False,
         })
+        self.env['res.users']._complete_contractor_todo_activities(self, feedback=_("Manager approved Labour Cost Adjustment."))
 
         # Update Master Budget
         budget = self.env['contractor.project.budget'].search([

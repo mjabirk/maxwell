@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+<?xml version='1.0' encoding='UTF-8'?>
 <odoo>
 
     <!-- DPR Compliance and Submission Timeliness List View -->
@@ -9,7 +9,7 @@
             <list string="DPR Compliance &amp; Submission Timeliness" create="false" edit="false" delete="false">
                 <field name="report_date"/>
                 <field name="dpr_id"/>
-                <field name="name"/>
+                <field name="name" optional="hide"/>
                 <field name="project_id"/>
                 <field name="site_engineer_id"/>
                 <field name="create_date"/>
@@ -17,6 +17,7 @@
                 <field name="state"/>
                 <field name="is_late"/>
                 <field name="late_amendment_approved"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -29,7 +30,7 @@
             <pivot string="DPR Compliance &amp; Submission Timeliness">
                 <field name="project_id" type="row"/>
                 <field name="is_late" type="col"/>
-                <field name="id" type="measure"/>
+                <field name="entry_count" type="measure"/>
             </pivot>
         </field>
     </record>
@@ -55,6 +56,11 @@
                 <field name="name"/>
                 <field name="project_id"/>
                 <field name="site_engineer_id"/>
+                <separator/>
+                <filter name="late_dprs" string="Late Submissions" domain="[('is_late', '=', True)]"/>
+                <filter name="pending_pm" string="Pending PM Approval" domain="[('state', '=', 'submitted')]"/>
+                <filter name="report_date_filter" string="Report Date" date="report_date"/>
+                <separator/>
                 <group>
                     <filter string="Project" name="group_by_project_id" context="{'group_by': 'project_id'}"/>
                     <filter string="Site Engineer" name="group_by_site_engineer_id" context="{'group_by': 'site_engineer_id'}"/>
@@ -88,10 +94,11 @@
                 <field name="scheduled_hours"/>
                 <field name="regular_hours"/>
                 <field name="overtime_hours"/>
-                <field name="regular_cost"/>
-                <field name="ot_cost"/>
-                <field name="total_cost"/>
+                <field name="regular_cost" sum="Total"/>
+                <field name="ot_cost" sum="Total"/>
+                <field name="total_cost" sum="Total"/>
                 <field name="attendance_status"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -131,6 +138,11 @@
                 <field name="project_id"/>
                 <field name="employee_id"/>
                 <field name="job_title_id"/>
+                <separator/>
+                <filter name="present_only" string="Present on Site" domain="[('attendance_status', '=', 'present')]"/>
+                <filter name="no_show" string="No-Show / Absent" domain="[('attendance_status', '=', 'no_show')]"/>
+                <filter name="attendance_date_filter" string="Work Date" date="attendance_date"/>
+                <separator/>
                 <group>
                     <filter string="Project" name="group_by_project_id" context="{'group_by': 'project_id'}"/>
                     <filter string="Category" name="group_by_worker_category" context="{'group_by': 'worker_category'}"/>
@@ -160,13 +172,14 @@
                 <field name="project_id"/>
                 <field name="product_id"/>
                 <field name="cost_head"/>
-                <field name="issued_to_site_qty"/>
-                <field name="previously_consumed_qty"/>
-                <field name="consumed_today_qty"/>
-                <field name="remaining_site_stock_qty"/>
+                <field name="issued_to_site_qty" sum="Total"/>
+                <field name="previously_consumed_qty" sum="Total"/>
+                <field name="consumed_today_qty" sum="Total"/>
+                <field name="remaining_site_stock_qty" sum="Total"/>
                 <field name="unit_cost"/>
-                <field name="subtotal_cost"/>
+                <field name="subtotal_cost" sum="Total"/>
                 <field name="variance_pct"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -205,6 +218,9 @@
                 <field name="consumption_id"/>
                 <field name="project_id"/>
                 <field name="product_id"/>
+                <separator/>
+                <filter name="consumption_date_filter" string="Consumption Date" date="consumption_date"/>
+                <separator/>
                 <group>
                     <filter string="Project" name="group_by_project_id" context="{'group_by': 'project_id'}"/>
                     <filter string="Cost Head" name="group_by_cost_head" context="{'group_by': 'cost_head'}"/>
@@ -230,7 +246,7 @@
             <list string="Site Incident, Delay &amp; Safety Obstruction Log" create="false" edit="false" delete="false">
                 <field name="issue_date"/>
                 <field name="issue_id"/>
-                <field name="name"/>
+                <field name="name" optional="hide"/>
                 <field name="project_id"/>
                 <field name="issue_type"/>
                 <field name="severity"/>
@@ -238,6 +254,7 @@
                 <field name="days_open"/>
                 <field name="resolved_by"/>
                 <field name="resolved_date"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -277,6 +294,11 @@
                 <field name="project_id"/>
                 <field name="issue_type"/>
                 <field name="severity"/>
+                <separator/>
+                <filter name="open_escalated" string="Open / Escalated" domain="[('state', 'in', ('open', 'escalated'))]"/>
+                <filter name="safety_critical" string="Safety Critical" domain="[('severity', '=', 'material_safety_critical')]"/>
+                <filter name="issue_date_filter" string="Issue Date" date="issue_date"/>
+                <separator/>
                 <group>
                     <filter string="Project" name="group_by_project_id" context="{'group_by': 'project_id'}"/>
                     <filter string="Category" name="group_by_issue_type" context="{'group_by': 'issue_type'}"/>
@@ -303,14 +325,15 @@
             <list string="Daily Cost Posting Reconciliation" create="false" edit="false" delete="false">
                 <field name="cost_date"/>
                 <field name="dcp_id"/>
-                <field name="name"/>
+                <field name="name" optional="hide"/>
                 <field name="project_id"/>
-                <field name="labour_cost_total"/>
-                <field name="material_cost_total"/>
-                <field name="subcontractor_cost_total"/>
-                <field name="grand_total_cost"/>
+                <field name="labour_cost_total" sum="Total"/>
+                <field name="material_cost_total" sum="Total"/>
+                <field name="subcontractor_cost_total" sum="Total"/>
+                <field name="grand_total_cost" sum="Total"/>
                 <field name="state"/>
                 <field name="account_move_id"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -349,6 +372,11 @@
                 <field name="name"/>
                 <field name="project_id"/>
                 <field name="state"/>
+                <separator/>
+                <filter name="draft_dcps" string="Draft DCPs" domain="[('state', '=', 'draft')]"/>
+                <filter name="posted_dcps" string="Posted to GL" domain="[('state', '=', 'posted')]"/>
+                <filter name="cost_date_filter" string="Cost Date" date="cost_date"/>
+                <separator/>
                 <group>
                     <filter string="Project" name="group_by_project_id" context="{'group_by': 'project_id'}"/>
                     <filter string="Status" name="group_by_state" context="{'group_by': 'state'}"/>
@@ -378,6 +406,7 @@
                 <field name="work_date"/>
                 <field name="late_amendment_reason"/>
                 <field name="late_amendment_approver_id"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -390,7 +419,7 @@
             <pivot string="48h Locked Entries Late Amendment Register">
                 <field name="project_id" type="row"/>
                 <field name="doc_source" type="col"/>
-                <field name="res_id" type="measure"/>
+                <field name="entry_count" type="measure"/>
             </pivot>
         </field>
     </record>
@@ -416,6 +445,10 @@
                 <field name="doc_name"/>
                 <field name="project_id"/>
                 <field name="late_amendment_approver_id"/>
+                <separator/>
+                <filter name="work_date_filter" string="Work Date" date="work_date"/>
+                <filter name="amendment_date_filter" string="Amendment Date" date="amendment_date"/>
+                <separator/>
                 <group>
                     <filter string="Project" name="group_by_project_id" context="{'group_by': 'project_id'}"/>
                     <filter string="Document Source" name="group_by_doc_source" context="{'group_by': 'doc_source'}"/>
@@ -447,6 +480,7 @@
                 <field name="planned_shift_hours"/>
                 <field name="actual_hours"/>
                 <field name="is_no_show"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -485,6 +519,10 @@
                 <field name="project_id"/>
                 <field name="employee_id"/>
                 <field name="job_title_id"/>
+                <separator/>
+                <filter name="no_shows" string="No-Show Violations" domain="[('is_no_show', '=', True)]"/>
+                <filter name="schedule_date_filter" string="Schedule Date" date="schedule_date"/>
+                <separator/>
                 <group>
                     <filter string="Project" name="group_by_project_id" context="{'group_by': 'project_id'}"/>
                     <filter string="Category" name="group_by_worker_category" context="{'group_by': 'worker_category'}"/>
@@ -517,6 +555,7 @@
                 <field name="effective_hourly_rate"/>
                 <field name="has_override"/>
                 <field name="reason"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -554,6 +593,10 @@
             <search string="Employee Wage &amp; Billing Rate History Audit">
                 <field name="employee_id"/>
                 <field name="classification"/>
+                <separator/>
+                <filter name="has_override" string="Rate Overridden" domain="[('has_override', '=', True)]"/>
+                <filter name="active_rates" string="Currently Active Rates" domain="[('effective_to', '=', False)]"/>
+                <separator/>
                 <group>
                     <filter string="Classification" name="group_by_classification" context="{'group_by': 'classification'}"/>
                     <filter string="Override Active" name="group_by_has_override" context="{'group_by': 'has_override'}"/>
@@ -579,11 +622,12 @@
                 <field name="attendance_date"/>
                 <field name="project_id"/>
                 <field name="worker_category"/>
-                <field name="headcount"/>
+                <field name="headcount" sum="Total"/>
                 <field name="regular_hours"/>
                 <field name="overtime_hours"/>
                 <field name="total_hours"/>
-                <field name="total_labour_cost"/>
+                <field name="total_labour_cost" sum="Total"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -621,6 +665,9 @@
             <search string="Daily Labour Deployment &amp; Cost by Project">
                 <field name="project_id"/>
                 <field name="worker_category"/>
+                <separator/>
+                <filter name="attendance_date_filter" string="Attendance Date" date="attendance_date"/>
+                <separator/>
                 <group>
                     <filter string="Project" name="group_by_project_id" context="{'group_by': 'project_id'}"/>
                     <filter string="Category" name="group_by_worker_category" context="{'group_by': 'worker_category'}"/>
@@ -649,8 +696,9 @@
                 <field name="worker_category"/>
                 <field name="overtime_hours"/>
                 <field name="ot_multiplier"/>
-                <field name="ot_cost"/>
+                <field name="ot_cost" sum="Total"/>
                 <field name="ot_approved"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -689,6 +737,10 @@
                 <field name="project_id"/>
                 <field name="job_title_id"/>
                 <field name="worker_category"/>
+                <separator/>
+                <filter name="ot_unapproved" string="Unapproved OT" domain="[('ot_approved', '=', False)]"/>
+                <filter name="ot_approved_only" string="Approved OT" domain="[('ot_approved', '=', True)]"/>
+                <separator/>
                 <group>
                     <filter string="Project" name="group_by_project_id" context="{'group_by': 'project_id'}"/>
                     <filter string="Trade" name="group_by_job_title_id" context="{'group_by': 'job_title_id'}"/>
@@ -720,8 +772,9 @@
                 <field name="current_employee_id"/>
                 <field name="current_project_id"/>
                 <field name="purchase_date"/>
-                <field name="purchase_value"/>
-                <field name="deduction_amount"/>
+                <field name="purchase_value" sum="Total"/>
+                <field name="deduction_amount" sum="Total"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -761,6 +814,10 @@
                 <field name="name"/>
                 <field name="current_employee_id"/>
                 <field name="current_project_id"/>
+                <separator/>
+                <filter name="assigned_tools" string="Assigned to Staff" domain="[('status', '=', 'assigned')]"/>
+                <filter name="damaged_lost" string="Damaged / Lost" domain="[('condition', 'in', ('damaged', 'lost'))]"/>
+                <separator/>
                 <group>
                     <filter string="Tool Type" name="group_by_tool_type" context="{'group_by': 'tool_type'}"/>
                     <filter string="Condition" name="group_by_condition" context="{'group_by': 'condition'}"/>
@@ -791,8 +848,9 @@
                 <field name="current_project_id"/>
                 <field name="condition"/>
                 <field name="status"/>
-                <field name="purchase_value"/>
-                <field name="deduction_amount"/>
+                <field name="purchase_value" sum="Total"/>
+                <field name="deduction_amount" sum="Total"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -832,6 +890,9 @@
                 <field name="name"/>
                 <field name="current_employee_id"/>
                 <field name="current_project_id"/>
+                <separator/>
+                <filter name="damaged_lost" string="Damaged / Lost" domain="[('condition', 'in', ('damaged', 'lost'))]"/>
+                <separator/>
                 <group>
                     <filter string="Operative" name="group_by_current_employee_id" context="{'group_by': 'current_employee_id'}"/>
                     <filter string="Project" name="group_by_current_project_id" context="{'group_by': 'current_project_id'}"/>
@@ -857,15 +918,16 @@
             <list string="Manpower Agency Reconciliation &amp; Hours Audit" create="false" edit="false" delete="false">
                 <field name="date_end"/>
                 <field name="recon_id"/>
-                <field name="name"/>
+                <field name="name" optional="hide"/>
                 <field name="agency_id"/>
                 <field name="agreement_id"/>
                 <field name="date_start"/>
                 <field name="erp_total_hours"/>
                 <field name="agency_invoiced_hours"/>
                 <field name="variance_hours"/>
-                <field name="variance_amount"/>
+                <field name="variance_amount" sum="Total"/>
                 <field name="state"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -904,6 +966,10 @@
                 <field name="name"/>
                 <field name="agency_id"/>
                 <field name="agreement_id"/>
+                <separator/>
+                <filter name="discrepancy" string="Discrepancy Flagged" domain="[('state', '=', 'discrepancy_flagged')]"/>
+                <filter name="pending_match" string="Draft / Unresolved" domain="[('state', 'in', ('draft', 'discrepancy_flagged'))]"/>
+                <separator/>
                 <group>
                     <filter string="Agency" name="group_by_agency_id" context="{'group_by': 'agency_id'}"/>
                     <filter string="Status" name="group_by_state" context="{'group_by': 'state'}"/>
@@ -930,7 +996,7 @@
                 <field name="payroll_track"/>
                 <field name="name"/>
                 <field name="date_start"/>
-                <field name="total_disbursement"/>
+                <field name="total_disbursement" sum="Total"/>
                 <field name="state"/>
             </list>
         </field>
@@ -969,6 +1035,9 @@
             <search string="Payroll Summary by Workforce Track">
                 <field name="name"/>
                 <field name="payroll_track"/>
+                <separator/>
+                <filter name="date_start_filter" string="Period Start" date="date_start"/>
+                <separator/>
                 <group>
                     <filter string="Track" name="group_by_payroll_track" context="{'group_by': 'payroll_track'}"/>
                     <filter string="Status" name="group_by_state" context="{'group_by': 'state'}"/>
@@ -999,6 +1068,7 @@
                 <field name="number_of_days"/>
                 <field name="is_critical_project_period"/>
                 <field name="state"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -1036,6 +1106,10 @@
             <search string="Annual Leave Utilization vs Blackout Periods">
                 <field name="employee_id"/>
                 <field name="work_entry_type_id"/>
+                <separator/>
+                <filter name="critical_period" string="Critical Project Period" domain="[('is_critical_project_period', '=', True)]"/>
+                <filter name="approved_leaves" string="Approved Leaves" domain="[('state', '=', 'validate')]"/>
+                <separator/>
                 <group>
                     <filter string="Employee" name="group_by_employee_id" context="{'group_by': 'employee_id'}"/>
                     <filter string="Leave Type" name="group_by_work_entry_type_id" context="{'group_by': 'work_entry_type_id'}"/>
@@ -1062,14 +1136,15 @@
             <list string="Leave Salary Advance &amp; Entitlement Payout" create="false" edit="false" delete="false">
                 <field name="create_date"/>
                 <field name="request_id"/>
-                <field name="name"/>
+                <field name="name" optional="hide"/>
                 <field name="employee_id"/>
                 <field name="leave_days"/>
                 <field name="daily_salary_rate"/>
-                <field name="leave_salary_amount"/>
-                <field name="approved_amount"/>
+                <field name="leave_salary_amount" sum="Total"/>
+                <field name="approved_amount" sum="Total"/>
                 <field name="payout_method"/>
                 <field name="state"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -1107,6 +1182,10 @@
             <search string="Leave Salary Advance &amp; Entitlement Payout">
                 <field name="name"/>
                 <field name="employee_id"/>
+                <separator/>
+                <filter name="advance_release" string="Advance Release" domain="[('payout_method', '=', 'advance_release')]"/>
+                <filter name="pending_payout" string="Pending Release" domain="[('state', 'in', ('draft', 'hr_prepared', 'accountant_approved'))]"/>
+                <separator/>
                 <group>
                     <filter string="Payout Method" name="group_by_payout_method" context="{'group_by': 'payout_method'}"/>
                     <filter string="Status" name="group_by_state" context="{'group_by': 'state'}"/>
@@ -1131,12 +1210,13 @@
             <list string="Air Ticket Allowance Schedule &amp; Due Dates" create="false" edit="false" delete="false">
                 <field name="request_date"/>
                 <field name="request_id"/>
-                <field name="name"/>
+                <field name="name" optional="hide"/>
                 <field name="employee_id"/>
                 <field name="disbursement_type"/>
-                <field name="allowance_amount"/>
+                <field name="allowance_amount" sum="Total"/>
                 <field name="is_early_release"/>
                 <field name="state"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -1174,6 +1254,10 @@
             <search string="Air Ticket Allowance Schedule &amp; Due Dates">
                 <field name="name"/>
                 <field name="employee_id"/>
+                <separator/>
+                <filter name="early_release" string="Early Release" domain="[('is_early_release', '=', True)]"/>
+                <filter name="pending_payout" string="Pending Release" domain="[('state', 'in', ('draft', 'hr_prepared', 'accountant_approved'))]"/>
+                <separator/>
                 <group>
                     <filter string="Disbursement Method" name="group_by_disbursement_type" context="{'group_by': 'disbursement_type'}"/>
                     <filter string="Status" name="group_by_state" context="{'group_by': 'state'}"/>
@@ -1203,7 +1287,8 @@
                 <field name="department_id"/>
                 <field name="service_years"/>
                 <field name="monthly_basic_salary"/>
-                <field name="accrued_eosb_liability"/>
+                <field name="accrued_eosb_liability" sum="Total"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -1242,6 +1327,9 @@
                 <field name="employee_id"/>
                 <field name="job_id"/>
                 <field name="department_id"/>
+                <separator/>
+                <filter name="join_date_filter" string="Joining Date" date="join_date"/>
+                <separator/>
                 <group>
                     <filter string="Department" name="group_by_department_id" context="{'group_by': 'department_id'}"/>
                     <filter string="Designation" name="group_by_job_id" context="{'group_by': 'job_id'}"/>
@@ -1266,15 +1354,16 @@
             <list string="Employee Exit &amp; Final Settlement Register" create="false" edit="false" delete="false">
                 <field name="last_working_day"/>
                 <field name="exit_id"/>
-                <field name="name"/>
+                <field name="name" optional="hide"/>
                 <field name="employee_id"/>
                 <field name="workforce_category"/>
                 <field name="exit_type"/>
                 <field name="years_of_service"/>
-                <field name="eosb_amount"/>
-                <field name="damaged_lost_tool_deductions"/>
-                <field name="net_settlement_amount"/>
+                <field name="eosb_amount" sum="Total"/>
+                <field name="damaged_lost_tool_deductions" sum="Total"/>
+                <field name="net_settlement_amount" sum="Total"/>
                 <field name="state"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -1314,6 +1403,10 @@
                 <field name="employee_id"/>
                 <field name="workforce_category"/>
                 <field name="exit_type"/>
+                <separator/>
+                <filter name="pending_settlement" string="In Clearance / Approval" domain="[('state', 'in', ('draft', 'clearance_pending', 'hr_approved', 'accountant_audited', 'manager_approved'))]"/>
+                <filter name="settled" string="Settled" domain="[('state', '=', 'settled')]"/>
+                <separator/>
                 <group>
                     <filter string="Category" name="group_by_workforce_category" context="{'group_by': 'workforce_category'}"/>
                     <filter string="Exit Type" name="group_by_exit_type" context="{'group_by': 'exit_type'}"/>
@@ -1350,6 +1443,7 @@
                 <field name="remaining_budget" sum="Remaining"/>
                 <field name="variance_pct"/>
                 <field name="company_id" groups="base.group_multi_company"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -1420,6 +1514,7 @@
                 <field name="outstanding_balance" sum="Total Outstanding"/>
                 <field name="state" widget="badge"/>
                 <field name="company_id" groups="base.group_multi_company"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>

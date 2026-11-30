@@ -239,6 +239,29 @@ class ContractorRetentionRegister(models.Model):
             subtype_xmlid='mail.mt_note',
         )
 
+    def _action_open_move(self, move):
+        self.ensure_one()
+        if not move:
+            return {'type': 'ir.actions.act_window_close'}
+        return {
+            'type': 'ir.actions.act_window',
+            'name': move.display_name,
+            'res_model': 'account.move',
+            'res_id': move.id,
+            'view_mode': 'form',
+            'views': [(False, 'form')],
+            'target': 'current',
+        }
+
+    def action_view_invoice(self):
+        return self._action_open_move(self.invoice_id)
+
+    def action_view_withholding_move(self):
+        return self._action_open_move(self.withholding_move_id)
+
+    def action_view_release_move(self):
+        return self._action_open_move(self.release_move_id)
+
     def action_approve_retention_release(self):
         """Management authorization for retention release with strict snag gate."""
         self.ensure_one()

@@ -38,7 +38,7 @@
                                     <field name="unit_cost" widget="monetary" options="{'currency_field': 'currency_id'}"/>
                                     <field name="planned_amount" widget="monetary" options="{'currency_field': 'currency_id'}" sum="Total Baseline"/>
                                     <field name="notes"/>
-                                    <field name="currency_id" invisible="1"/>
+                                    <field name="currency_id" column_invisible="1"/>
                                 </list>
                             </field>
                         </page>
@@ -56,7 +56,7 @@
                                     <field name="billed_amount" widget="monetary" options="{'currency_field': 'currency_id'}" sum="Total VO Billed"/>
                                     <field name="schedule_impact_days"/>
                                     <field name="integration_date"/>
-                                    <field name="currency_id" invisible="1"/>
+                                    <field name="currency_id" column_invisible="1"/>
                                 </list>
                             </field>
                         </page>
@@ -79,7 +79,7 @@
                 <field name="total_baseline_budget" widget="monetary" options="{'currency_field': 'currency_id'}"/>
                 <field name="total_vo_budget" widget="monetary" options="{'currency_field': 'currency_id'}"/>
                 <field name="total_revised_budget" widget="monetary" options="{'currency_field': 'currency_id'}"/>
-                <field name="currency_id" invisible="1"/>
+                <field name="currency_id" column_invisible="1"/>
             </list>
         </field>
     </record>

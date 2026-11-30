@@ -179,11 +179,108 @@ class ContractorPeriodCloseUx(models.Model):
                 [('company_id', '=', cid), ('date', '<=', self.date_end), ('is_rpt_transaction', '=', True), ('rpt_manager_approved', '=', False)],
             ),
         }
+        if gate_key == 'gate_ap_bills_accruals_cleared':
+            open_match = self.env['account.move'].search_count([
+                ('company_id', '=', cid),
+                ('move_type', '=', 'in_invoice'),
+                ('invoice_date', '<=', self.date_end),
+                ('is_match_hold', '=', True),
+            ])
+            if open_match:
+                return specs['gate_ap_bills_accruals_cleared']
+            unallocated_ar = self.env['account.payment'].search_count([
+                ('company_id', '=', cid),
+                ('payment_type', '=', 'inbound'),
+                ('state', 'in', ['paid', 'reconciled']),
+                ('is_reconciled', '=', False),
+                ('date', '<=', self.date_end),
+            ])
+            if unallocated_ar:
+                return (
+                    _('Unallocated Customer Receipts Pending Reconciliation'),
+                    'account.payment',
+                    [
+                        ('company_id', '=', cid),
+                        ('payment_type', '=', 'inbound'),
+                        ('state', 'in', ['paid', 'reconciled']),
+                        ('is_reconciled', '=', False),
+                        ('date', '<=', self.date_end),
+                    ],
+                )
+        if gate_key == 'gate_inventory_counts_reconciled':
+            open_san = self.env['contractor.stock.adjustment.note'].search_count([
+                ('company_id', '=', cid),
+                ('state', 'not in', ['adjusted', 'declined']),
+            ])
+            if open_san:
+                return specs['gate_inventory_counts_reconciled']
+            open_lod = self.env['contractor.leftover.disposition'].search_count([
+                ('company_id', '=', cid),
+                ('state', 'not in', ['executed', 'declined']),
+            ])
+            if open_lod:
+                return (
+                    _('Open Leftover Stock Dispositions'),
+                    'contractor.leftover.disposition',
+                    [('company_id', '=', cid), ('state', 'not in', ['executed', 'declined'])],
+                )
+        if gate_key == 'gate_rpt_partner_accounts_reconciled':
+            unapproved_rpt = self.env['account.move'].search_count([
+                ('company_id', '=', cid),
+                ('date', '<=', self.date_end),
+                ('is_rpt_transaction', '=', True),
+                ('rpt_manager_approved', '=', False),
+            ])
+            if unapproved_rpt:
+                return specs['gate_rpt_partner_accounts_reconciled']
+            unrec_partner = self.env['contractor.partner.current.account'].search_count([
+                ('company_id', '=', cid),
+                '|',
+                ('last_reconciled_date', '=', False),
+                ('last_reconciled_date', '<', self.date_start),
+            ])
+            if unrec_partner:
+                return (
+                    _('Unreconciled Partner Current Accounts'),
+                    'contractor.partner.current.account',
+                    [
+                        ('company_id', '=', cid),
+                        '|',
+                        ('last_reconciled_date', '=', False),
+                        ('last_reconciled_date', '<', self.date_start),
+                    ],
+                )
         if gate_key == 'gate_project_profitability_generated':
-            # Inspect the first non-zero pending approval queue, defaulting to Material Requisitions
+            open_queries = self.audit_query_ids.filtered(lambda q: q.status != 'closed')
+            if open_queries:
+                return (
+                    _('Open Audit Queries Blocking Close'),
+                    'contractor.audit.query',
+                    [('period_close_id', '=', self.id), ('status', '!=', 'closed')],
+                )
             pending_mr = self.env['contractor.material.requisition'].search_count([('company_id', '=', cid), ('state', '=', 'submitted')]) if 'contractor.material.requisition' in self.env else 0
+            if pending_mr:
+                return (
+                    _('Submitted Requisitions Pending Approval'),
+                    'contractor.material.requisition',
+                    [('company_id', '=', cid), ('state', '=', 'submitted')],
+                )
+            pending_cs = self.env['contractor.comparative.statement'].search_count([('company_id', '=', cid), ('state', '=', 'submitted')]) if 'contractor.comparative.statement' in self.env else 0
+            if pending_cs:
+                return (
+                    _('Submitted Comparative Statements Pending Approval'),
+                    'contractor.comparative.statement',
+                    [('company_id', '=', cid), ('state', '=', 'submitted')],
+                )
+            pending_vo = self.env['contractor.variation.order'].search_count([('company_id', '=', cid), ('state', '=', 'submitted')]) if 'contractor.variation.order' in self.env else 0
+            if pending_vo:
+                return (
+                    _('Submitted Variation Orders Pending Approval'),
+                    'contractor.variation.order',
+                    [('company_id', '=', cid), ('state', '=', 'submitted')],
+                )
             pending_q = self.env['sale.order'].search_count([('company_id', '=', cid), ('contractor_quote_state', '=', 'submitted')])
-            if pending_q and not pending_mr:
+            if pending_q:
                 return (
                     _('Submitted Quotations Pending Review'),
                     'sale.order',

@@ -254,21 +254,19 @@ class ContractorMaterialRequisition(models.Model):
             'submitted_datetime': fields.Datetime.now(),
         })
 
-        # Activity to Contractor Manager
-        group_mgr = self.env.ref('contractor_core.group_contractor_manager', raise_if_not_found=False)
-        if group_mgr:
-            for user in (group_mgr.all_user_ids | group_mgr.user_ids).filtered(lambda u: u.active):
-                self.env['mail.activity'].create({
-                    'activity_type_id': self.env.ref('mail.mail_activity_data_todo').id,
-                    'res_model_id': self.env['ir.model']._get_id('contractor.material.requisition'),
-                    'res_id': self.id,
-                    'user_id': user.id,
-                    'summary': f"Approve Material Requisition {self.name} for {self.project_id.name}",
-                    'note': _("Requisition of %s items valued at %s %.2f requires review.") % (
-                        len(self.line_ids), self.currency_id.symbol or '', self.total_estimated_amount
-                    ),
-                    'date_deadline': fields.Date.context_today(self),
-                })
+        # Activity to Contractor Manager (company-scoped)
+        for user in self.env['res.users']._get_contractor_group_users('contractor_core.group_contractor_manager', company=self.company_id):
+            self.env['mail.activity'].create({
+                'activity_type_id': self.env.ref('mail.mail_activity_data_todo').id,
+                'res_model_id': self.env['ir.model']._get_id('contractor.material.requisition'),
+                'res_id': self.id,
+                'user_id': user.id,
+                'summary': f"Approve Material Requisition {self.name} for {self.project_id.name}",
+                'note': _("Requisition of %s items valued at %s %.2f requires review.") % (
+                    len(self.line_ids), self.currency_id.symbol or '', self.total_estimated_amount
+                ),
+                'date_deadline': fields.Date.context_today(self),
+            })
 
         self.message_post(
             body=Markup(_("<strong>Requisition Submitted:</strong> Forwarded to Contractor Manager for procurement approval.")),
@@ -289,6 +287,7 @@ class ContractorMaterialRequisition(models.Model):
             'approver_id': self.env.user.id,
             'approval_datetime': fields.Datetime.now(),
         })
+        self.env['res.users']._complete_contractor_todo_activities(self, feedback=_("Material Requisition approved by Manager."))
         if self.project_id:
             self.env['contractor.project.budget']._refresh_project_consumption(self.project_id.id)
         self.message_post(
@@ -329,6 +328,47 @@ class ContractorMaterialRequisition(models.Model):
             message_type='notification',
             subtype_xmlid='mail.mt_note',
         )
+        return True
+
+    def action_load_budgeted_materials(self):
+        """Populates Draft MR lines with Block 2 Material items from the project's active Master Budget."""
+        self.ensure_one()
+        self._ensure_state('draft', _("load budgeted materials"))
+        if not self.project_id:
+            raise UserError(_("Please select a Project first."))
+        budget = self.env['contractor.project.budget'].search([
+            ('project_id', '=', self.project_id.id),
+            ('is_active', '=', True),
+        ], limit=1)
+        if not budget:
+            raise UserError(_("No active Master Budget found for Project '%s'.") % self.project_id.display_name)
+        mat_lines = budget.line_ids.filtered(lambda l: l.block_type == 'material' and l.product_id)
+        if not mat_lines:
+            raise UserError(_("No product-linked Material lines exist on active Master Budget '%s'.") % budget.name)
+        existing_products = set(self.line_ids.mapped('product_id').ids)
+        new_lines = []
+        for bl in mat_lines:
+            if bl.product_id.id in existing_products:
+                continue
+            existing_products.add(bl.product_id.id)
+            new_lines.append((0, 0, {
+                'product_id': bl.product_id.id,
+                'description': bl.name or bl.product_id.display_name,
+                'qty': bl.quantity or 1.0,
+                'estimated_unit_cost': bl.unit_cost or bl.product_id.standard_price or 0.0,
+            }))
+        if not new_lines:
+            return {
+                'type': 'ir.actions.client',
+                'tag': 'display_notification',
+                'params': {
+                    'title': _('Budgeted Materials'),
+                    'message': _('All budgeted material SKUs are already present on this requisition.'),
+                    'type': 'info',
+                    'sticky': False,
+                },
+            }
+        self.write({'line_ids': new_lines})
         return True
 
     def action_create_direct_po(self):
@@ -456,22 +496,20 @@ class ContractorMaterialRequisition(models.Model):
                     'escalated_to_md': True,
                     'escalation_datetime': now,
                 })
-                # Notify Managing Director
-                group_md = self.env.ref('contractor_core.group_contractor_md', raise_if_not_found=False)
-                if group_md:
-                    for user in (group_md.all_user_ids | group_md.user_ids).filtered(lambda u: u.active):
-                        self.env['mail.activity'].create({
-                            'activity_type_id': self.env.ref('mail.mail_activity_data_warning').id,
-                            'res_model_id': self.env['ir.model']._get_id('contractor.material.requisition'),
-                            'res_id': mr.id,
-                            'user_id': user.id,
-                            'summary': f"SLA ESCALATION: Unapproved MR {mr.name} ({sla_hours}h overdue)",
-                            'note': _(
-                                "Material Requisition %s for Project '%s' has remained pending approval for over %d hours. "
-                                "Escalated for Executive review."
-                            ) % (mr.name, mr.project_id.name, sla_hours),
-                            'date_deadline': fields.Date.context_today(mr),
-                        })
+                # Notify Managing Director (company-scoped)
+                for user in self.env['res.users']._get_contractor_group_users('contractor_core.group_contractor_md', company=company):
+                    self.env['mail.activity'].create({
+                        'activity_type_id': self.env.ref('mail.mail_activity_data_warning').id,
+                        'res_model_id': self.env['ir.model']._get_id('contractor.material.requisition'),
+                        'res_id': mr.id,
+                        'user_id': user.id,
+                        'summary': f"SLA ESCALATION: Unapproved MR {mr.name} ({sla_hours}h overdue)",
+                        'note': _(
+                            "Material Requisition %s for Project '%s' has remained pending approval for over %d hours. "
+                            "Escalated for Executive review."
+                        ) % (mr.name, mr.project_id.name, sla_hours),
+                        'date_deadline': fields.Date.context_today(mr),
+                    })
 
                 mr.message_post(
                     body=Markup(_(

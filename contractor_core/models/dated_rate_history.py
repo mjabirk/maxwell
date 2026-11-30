@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+from datetime import timedelta
 from odoo import models, fields, api, _
 from odoo.exceptions import ValidationError
 
@@ -147,6 +148,22 @@ class ContractorDatedRateHistory(models.Model):
                     conflicts.effective_date,
                     conflicts.effective_to or 'Indefinite',
                 ))
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        """Auto-closes an open-ended prior rate at effective_date - 1 day when a newer rate is created."""
+        for vals in vals_list:
+            emp_id = vals.get('employee_id')
+            eff_date = fields.Date.to_date(vals.get('effective_date')) if vals.get('effective_date') else fields.Date.context_today(self)
+            if emp_id and eff_date:
+                open_prior = self.search([
+                    ('employee_id', '=', emp_id),
+                    ('effective_to', '=', False),
+                    ('effective_date', '<', eff_date),
+                ], order='effective_date desc')
+                if open_prior:
+                    open_prior.write({'effective_to': eff_date - timedelta(days=1)})
+        return super().create(vals_list)
 
     @api.model
     def get_rate_on_date(self, employee_id, target_date=None):

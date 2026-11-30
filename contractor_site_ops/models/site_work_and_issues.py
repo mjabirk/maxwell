@@ -339,9 +339,9 @@ class ContractorSiteIssue(models.Model):
         if self.project_id.user_id:
             target_users |= self.project_id.user_id
 
-        group_mgr = self.env.ref('contractor_core.group_contractor_manager', raise_if_not_found=False)
-        if group_mgr:
-            target_users |= (group_mgr.all_user_ids | group_mgr.user_ids).filtered(lambda u: u.active)
+        target_users |= self.env['res.users']._get_contractor_group_users(
+            'contractor_core.group_contractor_manager', company=self.company_id
+        )
 
         for user in target_users:
             self.env['mail.activity'].create({

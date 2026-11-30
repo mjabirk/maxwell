@@ -320,21 +320,19 @@ class ContractorVariationOrder(models.Model):
         )
 
         target_group = 'contractor_core.group_contractor_md' if requires_md else 'contractor_core.group_contractor_manager'
-        group_rec = self.env.ref(target_group, raise_if_not_found=False)
-        if group_rec:
-            for user in (group_rec.all_user_ids | group_rec.user_ids).filtered(lambda u: u.active):
-                self.env['mail.activity'].create({
-                    'activity_type_id': self.env.ref('mail.mail_activity_data_todo').id,
-                    'res_model_id': self.env['ir.model']._get_id('contractor.variation.order'),
-                    'res_id': self.id,
-                    'user_id': user.id,
-                    'summary': f"Approve Variation Order {self.name} for {self.project_id.name}",
-                    'note': Markup(_(
-                        "VO Value: %s | Cumulative Ratio: %.2f%%<br/>"
-                        "Routing: %s"
-                    )) % (self.total_vo_value, cumulative_ratio, 'Managing Director Approval' if requires_md else 'Manager Approval'),
-                    'date_deadline': fields.Date.context_today(self),
-                })
+        for user in self.env['res.users']._get_contractor_group_users(target_group, company=self.company_id):
+            self.env['mail.activity'].create({
+                'activity_type_id': self.env.ref('mail.mail_activity_data_todo').id,
+                'res_model_id': self.env['ir.model']._get_id('contractor.variation.order'),
+                'res_id': self.id,
+                'user_id': user.id,
+                'summary': f"Approve Variation Order {self.name} for {self.project_id.name}",
+                'note': Markup(_(
+                    "VO Value: %s | Cumulative Ratio: %.2f%%<br/>"
+                    "Routing: %s"
+                )) % (self.total_vo_value, cumulative_ratio, 'Managing Director Approval' if requires_md else 'Manager Approval'),
+                'date_deadline': fields.Date.context_today(self),
+            })
 
         self.message_post(
             body=Markup(_(
@@ -363,6 +361,7 @@ class ContractorVariationOrder(models.Model):
             'state': 'manager_approved',
             'approval_date': fields.Datetime.now(),
         })
+        self.env['res.users']._complete_contractor_todo_activities(self, feedback=_("Manager approved Variation Order."))
         self.message_post(
             body=Markup(_("<strong>Manager Approval Granted:</strong> Approved by Contractor Manager %s.")) % self.env.user.name,
             message_type='notification',
@@ -380,6 +379,7 @@ class ContractorVariationOrder(models.Model):
             'state': 'md_approved',
             'approval_date': fields.Datetime.now(),
         })
+        self.env['res.users']._complete_contractor_todo_activities(self, feedback=_("MD approved Variation Order."))
         self.message_post(
             body=Markup(_("<strong>Executive Approval Granted:</strong> Approved by Managing Director %s.")) % self.env.user.name,
             message_type='notification',

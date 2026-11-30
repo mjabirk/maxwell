@@ -210,15 +210,11 @@ class AccountMoveThreeWayMatch(models.Model):
     def _cron_escalate_overdue_receivables(self):
         """Escalates posted client invoices overdue beyond company AR threshold to Management & MD."""
         today = fields.Date.context_today(self)
-        mgr_group = self.env.ref('contractor_core.group_contractor_manager', raise_if_not_found=False)
-        md_group = self.env.ref('contractor_core.group_contractor_md', raise_if_not_found=False)
-        recipient_partners = self.env['res.partner']
-        if mgr_group:
-            recipient_partners |= mgr_group.user_ids.mapped('partner_id')
-        if md_group:
-            recipient_partners |= md_group.user_ids.mapped('partner_id')
 
         for company in self.env['res.company'].search([]):
+            mgr_users = self.env['res.users']._get_contractor_group_users('contractor_core.group_contractor_manager', company=company)
+            md_users = self.env['res.users']._get_contractor_group_users('contractor_core.group_contractor_md', company=company)
+            recipient_partners = (mgr_users | md_users).mapped('partner_id')
             threshold_days = getattr(company, 'ar_escalation_overdue_days', 0) or 90
             cutoff_date = today - timedelta(days=threshold_days)
             overdue_invoices = self.sudo().search([

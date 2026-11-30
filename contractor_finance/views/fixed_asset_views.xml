@@ -35,6 +35,24 @@
                     <field name="state" widget="statusbar" statusbar_visible="draft,running,fully_depreciated"/>
                 </header>
                 <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button name="action_view_depreciation_moves"
+                                type="object"
+                                class="oe_stat_button"
+                                icon="fa-book"
+                                invisible="depreciation_move_count == 0">
+                            <field name="depreciation_move_count" widget="statinfo" string="Dep. Entries"/>
+                        </button>
+                        <button name="action_view_disposal_move"
+                                type="object"
+                                class="oe_stat_button"
+                                icon="fa-exchange"
+                                invisible="not disposal_move_id">
+                            <div class="o_stat_info">
+                                <span class="o_stat_text">Disposal JE</span>
+                            </div>
+                        </button>
+                    </div>
                     <div class="oe_title">
                         <label for="asset_code" string="Asset Code / Tag"/>
                         <h1>
@@ -219,6 +237,17 @@
                     <field name="state" widget="statusbar" statusbar_visible="draft,submitted,approved,adjusted"/>
                 </header>
                 <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button name="action_view_adjustment_move"
+                                type="object"
+                                class="oe_stat_button"
+                                icon="fa-book"
+                                invisible="not adjustment_move_id">
+                            <div class="o_stat_info">
+                                <span class="o_stat_text">Adjustment JE</span>
+                            </div>
+                        </button>
+                    </div>
                     <div class="oe_title">
                         <label for="name" string="Verification Audit Reference"/>
                         <h1>

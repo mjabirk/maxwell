@@ -30,6 +30,7 @@
                     <group>
                         <group string="Workforce Classification &amp; Agency">
                             <field name="workforce_category" widget="radio" readonly="id"/>
+                            <field name="joining_date"/>
                             <field name="pending_reclassification_category" invisible="not id" groups="contractor_core.group_contractor_manager"/>
                             <field name="agency_partner_id"
                                    invisible="workforce_category != 'manpower_supply'"
@@ -59,6 +60,19 @@
                             <field name="manual_override_reason" invisible="not manual_override_approved" readonly="1"/>
                         </group>
                     </group>
+
+                    <separator string="Effective-Dated Hourly Labor Rate History"/>
+                    <field name="rate_history_ids" readonly="1">
+                        <list string="Labor Rate History" default_order="effective_date desc">
+                            <field name="effective_date"/>
+                            <field name="effective_to"/>
+                            <field name="classification"/>
+                            <field name="effective_hourly_rate" widget="monetary" options="{'currency_field': 'currency_id'}"/>
+                            <field name="reason"/>
+                            <field name="approved_by_id"/>
+                            <field name="currency_id" column_invisible="1"/>
+                        </list>
+                    </field>
                 </page>
 
                 <page string="Tool Custody &amp; Travel" name="contractor_tools_travel"
@@ -122,12 +136,38 @@
         </field>
     </record>
 
+    <!-- Search View for Contractor Workforce -->
+    <record id="view_employee_search_contractor" model="ir.ui.view">
+        <field name="name">hr.employee.search.contractor</field>
+        <field name="model">hr.employee</field>
+        <field name="arch" type="xml">
+            <search string="Search Contractor Workforce">
+                <field name="name"/>
+                <field name="job_title"/>
+                <field name="workforce_category"/>
+                <field name="agency_partner_id"/>
+                <filter string="Permanent Staff" name="cat_permanent" domain="[('workforce_category', '=', 'permanent')]"/>
+                <filter string="Temporary Workers" name="cat_temporary" domain="[('workforce_category', '=', 'temporary')]"/>
+                <filter string="Manpower Agency" name="cat_agency" domain="[('workforce_category', '=', 'manpower_supply')]"/>
+                <separator/>
+                <filter string="Tools in Custody" name="has_tools" domain="[('assigned_tool_ids.status', '=', 'assigned')]"/>
+                <filter string="Air Ticket Due" name="ticket_due" domain="[('ticket_due_flag', '=', True)]"/>
+                <group>
+                    <filter string="Workforce Category" name="group_by_category" context="{'group_by': 'workforce_category'}"/>
+                    <filter string="Manpower Agency" name="group_by_agency" context="{'group_by': 'agency_partner_id'}"/>
+                    <filter string="Department" name="group_by_department" context="{'group_by': 'department_id'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
     <!-- Action for Contractor Workforce -->
     <record id="action_contractor_workforce" model="ir.actions.act_window">
         <field name="name">Workforce Master</field>
         <field name="res_model">hr.employee</field>
         <field name="view_mode">list,form</field>
         <field name="view_id" ref="view_employee_list_contractor"/>
+        <field name="search_view_id" ref="view_employee_search_contractor"/>
         <field name="help" type="html">
             <p class="o_view_nocontent_smiling_face">
                 Register a new operative under the 3-category Contractor Workforce master.

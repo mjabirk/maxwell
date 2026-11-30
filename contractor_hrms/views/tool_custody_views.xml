@@ -183,6 +183,15 @@
         </field>
     </record>
 
+    <record id="action_bulk_tool_issue_return_server" model="ir.actions.server">
+        <field name="name">Bulk Issue / Return Selected Tools</field>
+        <field name="model_id" ref="model_contractor_tool_asset"/>
+        <field name="binding_model_id" ref="model_contractor_tool_asset"/>
+        <field name="binding_view_types">list</field>
+        <field name="state">code</field>
+        <field name="code">action = records.action_open_bulk_tool_wizard()</field>
+    </record>
+
     <!-- Action for Tool Assets -->
     <record id="action_contractor_tool_asset" model="ir.actions.act_window">
         <field name="name">Hand &amp; Power Tool Custody Register</field>

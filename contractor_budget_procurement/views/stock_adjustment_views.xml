@@ -11,6 +11,11 @@
                             type="object"
                             class="btn-primary"
                             invisible="state != 'draft'"/>
+                    <button name="action_load_location_stock"
+                            string="Load Location Stock"
+                            type="object"
+                            class="btn-secondary"
+                            invisible="state != 'draft' or not location_id"/>
                     <button name="action_co_verify"
                             string="Co-Verify Physical Count"
                             type="object"

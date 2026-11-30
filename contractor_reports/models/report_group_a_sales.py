@@ -8,6 +8,7 @@ from odoo.tools import SQL
 # -------------------------------------------------------------------------
 class ContractorReportLeadFunnel(models.Model):
     _name = 'contractor.report.lead.funnel'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'Lead Pipeline Funnel Analysis'
     _auto = False
     _order = 'enquiry_date desc, id desc'
@@ -122,6 +123,7 @@ class ContractorReportWinRate(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportLossDeclineReason(models.Model):
     _name = 'contractor.report.loss.decline.reason'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'Loss and Decline Reason Analysis'
     _auto = False
     _order = 'lost_date desc, id desc'
@@ -167,6 +169,7 @@ class ContractorReportLossDeclineReason(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportQuoteApprovalSLA(models.Model):
     _name = 'contractor.report.quote.approval.sla'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'Quotation Approval vs 48h SLA'
     _auto = False
     _order = 'submitted_date desc, id desc'
@@ -223,6 +226,7 @@ class ContractorReportQuoteApprovalSLA(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportQuoteAgeing(models.Model):
     _name = 'contractor.report.quote.ageing'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'Sent Quotations Client Response Ageing'
     _auto = False
     _order = 'days_outstanding desc, id desc'
@@ -277,6 +281,7 @@ class ContractorReportQuoteAgeing(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportQuoteConversionTime(models.Model):
     _name = 'contractor.report.quote.conversion.time'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'Quotation-to-Project Conversion Time Analysis'
     _auto = False
     _order = 'conversion_days desc, id desc'
@@ -319,6 +324,7 @@ class ContractorReportQuoteConversionTime(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportNonConvertedQuotes(models.Model):
     _name = 'contractor.report.non.converted.quotes'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'Non-Converted Approved Quotations'
     _auto = False
     _order = 'days_since_approval desc, id desc'
@@ -369,6 +375,7 @@ class ContractorReportNonConvertedQuotes(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportQuoteRevisionLog(models.Model):
     _name = 'contractor.report.quote.revision.log'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'Quotation Revision History & Negotiation Log'
     _auto = False
     _order = 'order_id desc, version_number desc'
@@ -406,6 +413,7 @@ class ContractorReportQuoteRevisionLog(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportDraftStagnation(models.Model):
     _name = 'contractor.report.draft.stagnation'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'Draft Quotation Stagnation Beyond SLA'
     _auto = False
     _order = 'stagnation_days desc, id desc'
@@ -445,6 +453,7 @@ class ContractorReportDraftStagnation(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportMarginAnalysis(models.Model):
     _name = 'contractor.report.margin.analysis'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'Estimated Cost vs Margin Analysis'
     _auto = False
     _order = 'proposed_quotation_value desc, id desc'
@@ -503,6 +512,7 @@ class ContractorReportMarginAnalysis(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportSalesReleaseSLA(models.Model):
     _name = 'contractor.report.sales.release.sla'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'Sales Admin Release vs 24h SLA'
     _auto = False
     _order = 'approved_date desc, id desc'
@@ -542,6 +552,7 @@ class ContractorReportSalesReleaseSLA(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportPendingClientRelease(models.Model):
     _name = 'contractor.report.pending.client.release'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'Approved Quotations Pending Client Dispatch'
     _auto = False
     _order = 'hours_pending desc, id desc'
@@ -581,6 +592,7 @@ class ContractorReportPendingClientRelease(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportVORegister(models.Model):
     _name = 'contractor.report.vo.register'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'Scope Variation Order Register'
     _auto = False
     _order = 'create_date desc, id desc'
@@ -641,6 +653,7 @@ class ContractorReportVORegister(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportVOApprovalSLA(models.Model):
     _name = 'contractor.report.vo.approval.sla'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'VO Approval Timeframe by Manager and MD'
     _auto = False
     _order = 'create_date desc, id desc'
@@ -692,6 +705,7 @@ class ContractorReportVOApprovalSLA(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportVOContractRatio(models.Model):
     _name = 'contractor.report.vo.contract.ratio'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'Cumulative VO-to-Contract Value Ratio'
     _auto = False
     _order = 'cumulative_vo_ratio desc, project_id asc'
@@ -750,6 +764,7 @@ class ContractorReportVOContractRatio(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportVODeclined(models.Model):
     _name = 'contractor.report.vo.declined'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'Declined and Withdrawn Variation Orders'
     _auto = False
     _order = 'write_date desc, id desc'

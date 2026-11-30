@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
-from odoo import models, fields, api
+from odoo import models, fields, api, _
+from odoo.exceptions import UserError
 
 
 class ContractorDocumentVersion(models.Model):
@@ -110,4 +111,22 @@ class ContractorDocumentVersion(models.Model):
     def _compute_display_name(self):
         for record in self:
             record.display_name = record.name or f"v{record.version_number} [{record.res_model} #{record.res_id}]"
+
+    def action_open_source_document(self):
+        """Opens the live source document referenced by this immutable version snapshot."""
+        self.ensure_one()
+        if not self.res_model or not self.res_id or self.res_model not in self.env:
+            raise UserError(_("The source document model '%s' is unavailable or no longer exists.") % (self.res_model or ''))
+        target = self.env[self.res_model].browse(self.res_id).exists()
+        if not target:
+            raise UserError(_("Source document #%s on model '%s' no longer exists.") % (self.res_id, self.res_model))
+        return {
+            'type': 'ir.actions.act_window',
+            'name': target.display_name or self.name,
+            'res_model': self.res_model,
+            'res_id': target.id,
+            'view_mode': 'form',
+            'views': [(False, 'form')],
+            'target': 'current',
+        }
 

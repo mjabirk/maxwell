@@ -35,6 +35,12 @@
                         class="btn btn-warning"
                         invisible="not is_critical_project_period or pm_acknowledged_by_id"
                         groups="contractor_core.group_contractor_project_manager"/>
+                <button name="action_create_leave_salary_request"
+                        string="Create Leave Salary Request"
+                        type="object"
+                        class="btn btn-primary"
+                        invisible="state != 'validate' or leave_salary_request_id or leave_salary_paid"
+                        groups="contractor_core.group_contractor_hr_officer,contractor_core.group_contractor_manager"/>
             </xpath>
 
             <xpath expr="//sheet" position="inside">

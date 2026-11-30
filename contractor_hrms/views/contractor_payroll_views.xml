@@ -49,6 +49,14 @@
                     <field name="state" widget="statusbar" statusbar_visible="draft,hr_prepared,accountant_approved,released"/>
                 </header>
                 <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button name="action_view_account_move"
+                                type="object"
+                                class="oe_stat_button"
+                                icon="fa-book"
+                                string="Payroll Journal Entry"
+                                invisible="not account_move_id"/>
+                    </div>
                     <div class="oe_title">
                         <label for="name" string="Payroll Reference"/>
                         <h1>
@@ -211,6 +219,14 @@
                     <field name="state" widget="statusbar" statusbar_visible="draft,hr_prepared,accountant_approved,released"/>
                 </header>
                 <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button name="action_view_account_move"
+                                type="object"
+                                class="oe_stat_button"
+                                icon="fa-book"
+                                string="Wages Journal Entry"
+                                invisible="not account_move_id"/>
+                    </div>
                     <div class="oe_title">
                         <label for="name" string="Settlement Reference"/>
                         <h1>
@@ -344,6 +360,12 @@
                             type="object"
                             class="btn btn-primary"
                             invisible="state not in ('draft', 'discrepancy_flagged')"/>
+                    <button name="action_create_vendor_bill"
+                            string="Create Vendor Bill"
+                            type="object"
+                            class="btn btn-success"
+                            invisible="state not in ('matched', 'resolved') or vendor_bill_id"
+                            groups="contractor_core.group_contractor_accountant,contractor_core.group_contractor_hr_officer,contractor_core.group_contractor_manager"/>
                     <button name="action_resolve_discrepancy"
                             string="Resolve Discrepancy"
                             type="object"
@@ -353,6 +375,14 @@
                     <field name="state" widget="statusbar" statusbar_visible="draft,matched,discrepancy_flagged,resolved"/>
                 </header>
                 <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button name="action_view_vendor_bill"
+                                type="object"
+                                class="oe_stat_button"
+                                icon="fa-file-text-o"
+                                string="Vendor Bill"
+                                invisible="not vendor_bill_id"/>
+                    </div>
                     <div class="alert alert-danger" role="alert" invisible="not has_variance">
                         <strong>Discrepancy Detected:</strong> Agency Invoiced values mismatch ERP site attendance records.
                         Vendor Bill payment is blocked by system governance until this reconciliation is resolved.

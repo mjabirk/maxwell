@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Imply Odoo Payroll roles onto Contractor HR / Payroll roles -->
+    <record id="contractor_core.group_contractor_hr_officer" model="res.groups">
+        <field name="implied_ids" eval="[(4, ref('hr_payroll.group_hr_payroll_user'))]"/>
+    </record>
+
+    <record id="contractor_core.group_contractor_senior_accountant" model="res.groups">
+        <field name="implied_ids" eval="[(4, ref('hr_payroll.group_hr_payroll_user'))]"/>
+    </record>
+
+    <record id="contractor_core.group_contractor_manager" model="res.groups">
+        <field name="implied_ids" eval="[(4, ref('hr_payroll.group_hr_payroll_manager'))]"/>
+    </record>
+
+    <!-- Expose WPS & Payroll Automation under Contractor ERP -> HR, Payroll & Workforce -->
+    <menuitem id="menu_contractor_wps_sponsors"
+              name="WPS Sponsors"
+              parent="contractor_hrms.menu_contractor_hrms_root"
+              action="wps_report.hr_wps_sponsor_action"
+              sequence="105"
+              groups="contractor_core.group_contractor_hr_officer,contractor_core.group_contractor_senior_accountant,contractor_core.group_contractor_manager,base.group_system"/>
+
+    <menuitem id="menu_contractor_wps_payroll_automations"
+              name="Payroll Automations"
+              parent="contractor_hrms.menu_contractor_hrms_root"
+              action="wps_report.payroll_automation_action"
+              sequence="106"
+              groups="contractor_core.group_contractor_hr_officer,contractor_core.group_contractor_senior_accountant,contractor_core.group_contractor_manager,base.group_system"/>
+
+    <menuitem id="menu_contractor_wps_pay_runs"
+              name="WPS Pay Runs"
+              parent="contractor_hrms.menu_contractor_hrms_root"
+              action="hr_payroll.action_hr_payslip_run"
+              sequence="107"
+              groups="contractor_core.group_contractor_hr_officer,contractor_core.group_contractor_senior_accountant,contractor_core.group_contractor_manager,base.group_system"/>
+
+    <menuitem id="menu_contractor_wps_transfer_sheet"
+              name="WPS Salary Transfer Sheet"
+              parent="contractor_hrms.menu_contractor_hrms_root"
+              action="wps_report.action_salary_transfer_sheet_run"
+              sequence="108"
+              groups="contractor_core.group_contractor_hr_officer,contractor_core.group_contractor_senior_accountant,contractor_core.group_contractor_manager,base.group_system"/>
+</odoo>

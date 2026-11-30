@@ -451,6 +451,20 @@ class ContractorPayrollRun(models.Model):
             subtype_xmlid='mail.mt_note',
         )
 
+    def action_view_account_move(self):
+        self.ensure_one()
+        if not self.account_move_id:
+            return {'type': 'ir.actions.act_window_close'}
+        return {
+            'type': 'ir.actions.act_window',
+            'name': self.account_move_id.display_name,
+            'res_model': 'account.move',
+            'res_id': self.account_move_id.id,
+            'view_mode': 'form',
+            'views': [(False, 'form')],
+            'target': 'current',
+        }
+
     @api.constrains('company_id', 'date_start', 'date_end', 'state')
     def _check_payroll_period_overlap(self):
         for rec in self:
@@ -1017,6 +1031,20 @@ class ContractorTempWageSettlement(models.Model):
             subtype_xmlid='mail.mt_note',
         )
 
+    def action_view_account_move(self):
+        self.ensure_one()
+        if not self.account_move_id:
+            return {'type': 'ir.actions.act_window_close'}
+        return {
+            'type': 'ir.actions.act_window',
+            'name': self.account_move_id.display_name,
+            'res_model': 'account.move',
+            'res_id': self.account_move_id.id,
+            'view_mode': 'form',
+            'views': [(False, 'form')],
+            'target': 'current',
+        }
+
     def write(self, vals):
         allowed_meta_fields = {
             'message_follower_ids', 'message_ids', 'activity_ids',
@@ -1364,6 +1392,92 @@ class ContractorAgencyReconciliation(models.Model):
             message_type='notification',
             subtype_xmlid='mail.mt_note',
         )
+
+    def action_view_vendor_bill(self):
+        self.ensure_one()
+        if not self.vendor_bill_id:
+            return {'type': 'ir.actions.act_window_close'}
+        return {
+            'type': 'ir.actions.act_window',
+            'name': self.vendor_bill_id.display_name,
+            'res_model': 'account.move',
+            'res_id': self.vendor_bill_id.id,
+            'view_mode': 'form',
+            'views': [(False, 'form')],
+            'target': 'current',
+        }
+
+    def action_create_vendor_bill(self):
+        """Creates a draft Agency Vendor Bill from a verified/resolved Agency Reconciliation."""
+        self.ensure_one()
+        if not (self.env.su or self.env.user.has_group('contractor_core.group_contractor_accountant') or self.env.user.has_group('contractor_core.group_contractor_hr_officer')):
+            raise AccessError(_("Access Denied: Only Accountants, HR Officers, or Managers can generate Agency Vendor Bills."))
+        if self.state not in ('matched', 'resolved'):
+            raise UserError(_("Agency Reconciliation must be 'Verified & Matched' or 'Resolved with Agency' before generating a Vendor Bill."))
+        if self.vendor_bill_id:
+            return self.action_view_vendor_bill()
+        bill_amount = self.agency_invoiced_amount or self.erp_total_provisional_cost or 0.0
+        if bill_amount <= 0.0:
+            raise UserError(_("Agency billable amount must be greater than zero."))
+
+        purchase_journal = self.env['account.journal'].search([
+            ('type', '=', 'purchase'),
+            ('company_id', '=', self.company_id.id),
+        ], limit=1)
+        if not purchase_journal:
+            raise UserError(_("No Purchase Journal found for company '%s'.") % self.company_id.name)
+
+        exp_acc = (
+            self.company_id.default_labour_expense_account_id
+            or self.company_id.default_expense_account_id
+            or self.env['account.account'].search([
+                ('internal_group', '=', 'expense'),
+                ('company_ids', 'in', self.company_id.ids),
+            ], limit=1)
+        )
+        if not exp_acc:
+            raise UserError(_("Please configure a default Labour or Expense account on company '%s'.") % self.company_id.name)
+
+        att_lines = self.env['contractor.site.attendance.line'].search([
+            ('attendance_date', '>=', self.date_start),
+            ('attendance_date', '<=', self.date_end),
+            ('attendance_id.state', '=', 'pm_approved'),
+            ('employee_id', 'in', self.line_ids.mapped('employee_id').ids),
+        ]) if self.line_ids else self.env['contractor.site.attendance.line']
+        proj = att_lines[:1].attendance_id.project_id if att_lines else self.env['project.project'].search([('company_id', '=', self.company_id.id)], limit=1)
+
+        inv_line_vals = {
+            'name': f"Manpower Supply Billing: {self.name} ({self.date_start} to {self.date_end})",
+            'account_id': exp_acc.id,
+            'quantity': 1.0,
+            'price_unit': bill_amount,
+        }
+        if proj:
+            inv_line_vals['project_id'] = proj.id
+            if proj.account_id:
+                inv_line_vals['analytic_distribution'] = {str(proj.account_id.id): 100.0}
+        if 'cost_head' in self.env['account.move.line']._fields:
+            inv_line_vals['cost_head'] = 'labour'
+
+        bill_vals = {
+            'move_type': 'in_invoice',
+            'journal_id': purchase_journal.id,
+            'partner_id': self.agency_id.id,
+            'company_id': self.company_id.id,
+            'invoice_date': self.date_end or fields.Date.context_today(self),
+            'ref': self.name,
+            'invoice_line_ids': [(0, 0, inv_line_vals)],
+        }
+        if proj:
+            bill_vals['project_id'] = proj.id
+        bill = self.env['account.move'].create(bill_vals)
+        self.with_context(bypass_state_lock=True).write({'vendor_bill_id': bill.id})
+        self.message_post(
+            body=Markup(_("<strong>Agency Vendor Bill Created:</strong> Draft bill <a href='#' data-oe-model='account.move' data-oe-id='%s'>%s</a> linked.")) % (bill.id, bill.display_name),
+            message_type='notification',
+            subtype_xmlid='mail.mt_note',
+        )
+        return self.action_view_vendor_bill()
 
 
 class ContractorAgencyReconciliationLine(models.Model):

@@ -15,7 +15,7 @@
                 <field name="effective_hourly_rate" widget="monetary" options="{'currency_field': 'currency_id'}" decoration-bf="1"/>
                 <field name="approved_by_id"/>
                 <field name="company_id" groups="base.group_multi_company"/>
-                <field name="currency_id" invisible="1"/>
+                <field name="currency_id" column_invisible="1"/>
             </list>
         </field>
     </record>

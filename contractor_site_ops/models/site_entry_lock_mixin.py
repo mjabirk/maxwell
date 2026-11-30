@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
-from datetime import datetime, timedelta, time
+from datetime import datetime, timedelta, time, timezone
+from zoneinfo import ZoneInfo
 from markupsafe import Markup
+import pytz
 from odoo import models, fields, api, _
 from odoo.exceptions import AccessError, UserError
 
@@ -75,16 +77,40 @@ class ContractorSiteLockMixin(models.AbstractModel):
             return self.create_date.date()
         return fields.Date.context_today(self)
 
+    def _get_company_tz(self, company=None):
+        """Returns the operational timezone for local midnight / DPR cutoff calculations."""
+        tz_name = (
+            self.env.context.get('tz')
+            or (company.partner_id.tz if company and company.partner_id else False)
+            or self.env.user.tz
+            or 'Asia/Qatar'
+        )
+        try:
+            return ZoneInfo(tz_name)
+        except Exception:
+            try:
+                return pytz.timezone(tz_name)
+            except Exception:
+                return timezone.utc
+
+    def _to_utc_cutoff(self, target_dt_naive, company=None):
+        """Converts a company-local naive datetime cutoff into naive UTC matching Odoo fields.Datetime."""
+        tz = self._get_company_tz(company=company)
+        if hasattr(tz, 'localize'):
+            return tz.localize(target_dt_naive).astimezone(timezone.utc).replace(tzinfo=None)
+        return target_dt_naive.replace(tzinfo=tz).astimezone(timezone.utc).replace(tzinfo=None)
+
     def _is_entry_locked_now(self):
-        """Returns True if more than configured lock_hours have elapsed since work-date midnight."""
+        """Returns True if more than configured lock_hours have elapsed since local work-date midnight."""
         self.ensure_one()
         target_date = self._get_lock_date()
         if not target_date:
             return False
         company = getattr(self, 'company_id', None) or self.env.company
         lock_hours = company.site_entry_lock_hours or 48
-        work_day_end = datetime.combine(target_date + timedelta(days=1), time(hour=0, minute=0))
-        elapsed_hours = (fields.Datetime.now() - work_day_end).total_seconds() / 3600.0
+        local_end = datetime.combine(target_date + timedelta(days=1), time(hour=0, minute=0))
+        work_day_end_utc = self._to_utc_cutoff(local_end, company=company)
+        elapsed_hours = (fields.Datetime.now() - work_day_end_utc).total_seconds() / 3600.0
         return elapsed_hours > lock_hours
 
     @api.depends_context('company')
@@ -109,18 +135,23 @@ class ContractorSiteLockMixin(models.AbstractModel):
                         break
 
                 if target_date:
-                    company = self.env.company
+                    company = (
+                        self.env['res.company'].browse(vals['company_id'])
+                        if vals.get('company_id')
+                        else self.env.company
+                    )
                     lock_hours = company.site_entry_lock_hours or 48
 
-                    work_day_end = datetime.combine(target_date + timedelta(days=1), time(hour=0, minute=0))
-                    elapsed = (now - work_day_end).total_seconds() / 3600.0
+                    local_end = datetime.combine(target_date + timedelta(days=1), time(hour=0, minute=0))
+                    work_day_end_utc = self._to_utc_cutoff(local_end, company=company)
+                    elapsed = (now - work_day_end_utc).total_seconds() / 3600.0
                     if elapsed > lock_hours and not self.env.su:
                         raise UserError(_(
                             "48-Hour Site Entry Lock Enforced:\n\n"
                             "Creating a site record for retroactive date '%s' is prohibited because more than "
                             "%d hours have passed since the work date ended (%s).\n\n"
                             "Late entries require Project Manager authorization."
-                        ) % (target_date, lock_hours, work_day_end.strftime('%Y-%m-%d %H:%M')))
+                        ) % (target_date, lock_hours, local_end.strftime('%Y-%m-%d %H:%M')))
         return super().create(vals_list)
 
     def write(self, vals):
@@ -188,6 +219,7 @@ class ContractorSiteLockMixin(models.AbstractModel):
             'late_amendment_approver_id': self.env.user.id,
             'late_amendment_approval_date': fields.Datetime.now(),
         })
+        self.env['res.users']._complete_contractor_todo_activities(self, feedback=_("Late amendment authorized by PM."))
         if hasattr(self, 'message_post'):
             self.message_post(
                 body=Markup(_("<strong>Late Amendment Authorized:</strong> Approved by %s.<br/>Reason: %s")) % (
@@ -252,10 +284,9 @@ class ContractorSiteLockMixin(models.AbstractModel):
             elif hasattr(rec, 'project_id') and rec.project_id and rec.project_id.user_id:
                 pm_user = rec.project_id.user_id
             if not pm_user:
-                pm_group = self.env.ref('contractor_core.group_contractor_project_manager', raise_if_not_found=False)
-                if pm_group:
-                    users = (pm_group.all_user_ids | pm_group.user_ids).filtered(lambda u: u.active)
-                    pm_user = users[:1]
+                company = getattr(rec, 'company_id', None) or self.env.company
+                users = self.env['res.users']._get_contractor_group_users('contractor_core.group_contractor_project_manager', company=company)
+                pm_user = users[:1]
             if pm_user and hasattr(rec, 'activity_schedule'):
                 rec.activity_schedule(
                     'mail.mail_activity_data_todo',

@@ -9,13 +9,16 @@
             <xpath expr="//div[@name='button_box']" position="inside">
                 <button class="oe_stat_button" type="object" name="action_view_budgets" icon="fa-money"
                         groups="contractor_core.group_contractor_project_manager,contractor_core.group_contractor_procurement_officer,contractor_core.group_contractor_accountant,contractor_core.group_contractor_manager">
-                    <div class="o_stat_info">
-                        <span class="o_stat_text">Master Budget</span>
-                    </div>
+                    <field name="budget_count" widget="statinfo" string="Master Budget"/>
                 </button>
                 <button class="oe_stat_button" type="object" name="action_view_variation_orders" icon="fa-exchange">
+                    <field name="variation_order_count" widget="statinfo" string="Variation Orders"/>
+                </button>
+                <button class="oe_stat_button" type="object" name="action_view_sales_contract" icon="fa-file-text-o"
+                        invisible="not sale_order_id"
+                        groups="contractor_core.group_contractor_sales_admin,contractor_core.group_contractor_project_manager,contractor_core.group_contractor_procurement_officer,contractor_core.group_contractor_accountant,contractor_core.group_contractor_manager">
                     <div class="o_stat_info">
-                        <span class="o_stat_text">Variation Orders</span>
+                        <span class="o_stat_text">Sales Contract</span>
                     </div>
                 </button>
             </xpath>
@@ -156,6 +159,39 @@
                 <div role="menuitem">
                     <a type="open">Open Project</a>
                 </div>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="view_project_list_inherit_contractor_crm" model="ir.ui.view">
+        <field name="name">project.project.list.inherit.contractor.crm</field>
+        <field name="model">project.project</field>
+        <field name="inherit_id" ref="project.view_project"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='name']" position="before">
+                <field name="project_code" optional="show"/>
+            </xpath>
+            <xpath expr="//field[@name='partner_id']" position="after">
+                <field name="currency_id" column_invisible="1"/>
+                <field name="revised_contract_value"
+                       widget="monetary"
+                       options="{'currency_field': 'currency_id'}"
+                       optional="show"
+                       groups="contractor_core.group_contractor_sales_admin,contractor_core.group_contractor_project_manager,contractor_core.group_contractor_procurement_officer,contractor_core.group_contractor_accountant,contractor_core.group_contractor_manager"/>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="view_project_project_filter_inherit_contractor_crm" model="ir.ui.view">
+        <field name="name">project.project.select.inherit.contractor.crm</field>
+        <field name="model">project.project</field>
+        <field name="inherit_id" ref="project.view_project_project_filter"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='name']" position="after">
+                <field name="project_code"/>
+            </xpath>
+            <xpath expr="//filter[@name='own_projects']" position="after">
+                <filter string="Has Sales Contract" name="has_sales_contract" domain="[('sale_order_id', '!=', False)]"/>
             </xpath>
         </field>
     </record>

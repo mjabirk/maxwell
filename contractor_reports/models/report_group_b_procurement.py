@@ -8,6 +8,7 @@ from odoo.tools import SQL
 # -------------------------------------------------------------------------
 class ContractorReportConsolidatedStock(models.Model):
     _name = 'contractor.report.consolidated.stock'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'Consolidated Stock Analysis across Central & Project Stores'
     _auto = False
     _order = 'product_id, location_id'
@@ -59,6 +60,7 @@ class ContractorReportConsolidatedStock(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportInterprojectSTN(models.Model):
     _name = 'contractor.report.interproject.stn'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'Inter-Project Stock Transfer Note Register & Cost Neutrality'
     _auto = False
     _order = 'create_date desc, id desc'
@@ -110,6 +112,7 @@ class ContractorReportInterprojectSTN(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportMRApprovalSLA(models.Model):
     _name = 'contractor.report.mr.approval.sla'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'Material Requisition Approval SLA & Ageing vs 24h Benchmark'
     _auto = False
     _order = 'submitted_datetime desc, id desc'
@@ -164,6 +167,7 @@ class ContractorReportMRApprovalSLA(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportMRRevisionHistory(models.Model):
     _name = 'contractor.report.mr.revision.history'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'Material Requisition Revision History & Audit Log'
     _auto = False
     _order = 'write_date desc, id desc'
@@ -207,6 +211,7 @@ class ContractorReportMRRevisionHistory(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportBudgetOverride(models.Model):
     _name = 'contractor.report.budget.override'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'Budget Override Register with Approver & Mandatory Reason'
     _auto = False
     _order = 'override_date desc, id desc'
@@ -260,6 +265,7 @@ class ContractorReportBudgetOverride(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportRFQCompliance(models.Model):
     _name = 'contractor.report.rfq.compliance'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = '3-Vendor RFQ Compliance vs Exceptions Analysis'
     _auto = False
     _order = 'create_date desc, id desc'
@@ -316,6 +322,7 @@ class ContractorReportRFQCompliance(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportSoleSource(models.Model):
     _name = 'contractor.report.sole.source'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'Sole-Source & Proprietary Brand Procurements with Justification'
     _auto = False
     _order = 'create_date desc, id desc'
@@ -362,6 +369,7 @@ class ContractorReportSoleSource(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportPOAmendments(models.Model):
     _name = 'contractor.report.po.amendments'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'PO Amendments & Cancellation Register with Reason Log'
     _auto = False
     _order = 'write_date desc, id desc'
@@ -413,6 +421,7 @@ class ContractorReportPOAmendments(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportGoodsRejection(models.Model):
     _name = 'contractor.report.goods.rejection'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'Goods Rejection & Return to Vendor Analysis'
     _auto = False
     _order = 'date desc, id desc'
@@ -460,6 +469,7 @@ class ContractorReportGoodsRejection(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportThreeWayExceptions(models.Model):
     _name = 'contractor.report.three.way.exceptions'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = '3-Way Match Exception Register & Days Held'
     _auto = False
     _order = 'invoice_date desc, id desc'
@@ -507,6 +517,7 @@ class ContractorReportThreeWayExceptions(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportVendorAdvances(models.Model):
     _name = 'contractor.report.vendor.advances'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'Vendor Advance Aging & Unadjusted Prepayment Exposure'
     _auto = False
     _order = 'date desc, id desc'
@@ -554,6 +565,7 @@ class ContractorReportVendorAdvances(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportPaymentMakerChecker(models.Model):
     _name = 'contractor.report.payment.maker.checker'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'Payment Maker-Checker SLA & Segregation of Duties Timeframes'
     _auto = False
     _order = 'preparation_date desc, id desc'
@@ -616,6 +628,7 @@ class ContractorReportPaymentMakerChecker(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportLeftoverDisposition(models.Model):
     _name = 'contractor.report.leftover.disposition'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'Leftover Material Disposition Register by Project'
     _auto = False
     _order = 'create_date desc, id desc'
@@ -664,6 +677,7 @@ class ContractorReportLeftoverDisposition(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportPhysicalStockVariance(models.Model):
     _name = 'contractor.report.physical.stock.variance'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'Physical Stock Audit Variance Analysis'
     _auto = False
     _order = 'create_date desc, id desc'
@@ -718,6 +732,7 @@ class ContractorReportPhysicalStockVariance(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportEmergencyFrequency(models.Model):
     _name = 'contractor.report.emergency.frequency'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'Emergency PO Frequency by Project & Month'
     _auto = False
     _order = 'period_month desc, emergency_po_count desc'
@@ -753,6 +768,7 @@ class ContractorReportEmergencyFrequency(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportEmergencyPriceVariance(models.Model):
     _name = 'contractor.report.emergency.price.variance'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'Emergency PO Price Variance vs Standard Cost'
     _auto = False
     _order = 'date_order desc, id desc'
@@ -804,6 +820,7 @@ class ContractorReportEmergencyPriceVariance(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportEmergencyVendorConc(models.Model):
     _name = 'contractor.report.emergency.vendor.conc'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'Emergency PO Vendor Concentration & Spend'
     _auto = False
     _order = 'total_emergency_spend desc, order_count desc'
@@ -837,6 +854,7 @@ class ContractorReportEmergencyVendorConc(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportEmergencyReasons(models.Model):
     _name = 'contractor.report.emergency.reasons'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'Emergency PO Reasons Analysis'
     _auto = False
     _order = 'order_count desc, total_spend desc'
@@ -876,6 +894,7 @@ class ContractorReportEmergencyReasons(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportEmergencyMDReview(models.Model):
     _name = 'contractor.report.emergency.md.review'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'Emergency PO MD Post-Facto Review Log & Compliance'
     _auto = False
     _order = 'date_order desc, id desc'
@@ -934,6 +953,7 @@ class ContractorReportEmergencyMDReview(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportFreeVsProjectStock(models.Model):
     _name = 'contractor.report.free_vs_project_stock'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'Free Stock vs. Project-Allocated Stock Analytical Report'
     _auto = False
     _order = 'stock_type, product_id, location_id'

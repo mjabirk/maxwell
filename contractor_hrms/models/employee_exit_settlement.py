@@ -624,3 +624,17 @@ class ContractorEmployeeExit(models.Model):
             raise UserError(_("Released Employee Exit Settlements are locked and cannot be modified."))
         return super().write(vals)
 
+    def action_view_account_move(self):
+        self.ensure_one()
+        if not self.account_move_id:
+            return {'type': 'ir.actions.act_window_close'}
+        return {
+            'type': 'ir.actions.act_window',
+            'name': self.account_move_id.display_name,
+            'res_model': 'account.move',
+            'res_id': self.account_move_id.id,
+            'view_mode': 'form',
+            'views': [(False, 'form')],
+            'target': 'current',
+        }
+

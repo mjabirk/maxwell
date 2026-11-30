@@ -159,21 +159,19 @@ class ContractorSiteConsumption(models.Model):
 
         self.with_context(bypass_state_lock=True).write({'state': 'submitted'})
 
-        # Notify Storekeeper
-        group_store = self.env.ref('contractor_core.group_contractor_storekeeper', raise_if_not_found=False)
-        if group_store:
-            for user in (group_store.all_user_ids | group_store.user_ids).sudo().filtered(lambda u: u.active):
-                self.env['mail.activity'].create({
-                    'activity_type_id': self.env.ref('mail.mail_activity_data_todo').id,
-                    'res_model_id': self.env['ir.model']._get_id('contractor.site.consumption'),
-                    'res_id': self.id,
-                    'user_id': user.id,
-                    'summary': f"Reconcile Daily Material Consumption: {self.name} for {self.project_id.name}",
-                    'note': _("Material consumption of %s items valued at %s %.2f requires storekeeper reconciliation.") % (
-                        len(self.line_ids), self.currency_id.symbol or '', self.total_consumption_cost
-                    ),
-                    'date_deadline': fields.Date.context_today(self),
-                })
+        # Notify Storekeeper (company-scoped)
+        for user in self.env['res.users']._get_contractor_group_users('contractor_core.group_contractor_storekeeper', company=self.company_id):
+            self.env['mail.activity'].create({
+                'activity_type_id': self.env.ref('mail.mail_activity_data_todo').id,
+                'res_model_id': self.env['ir.model']._get_id('contractor.site.consumption'),
+                'res_id': self.id,
+                'user_id': user.id,
+                'summary': f"Reconcile Daily Material Consumption: {self.name} for {self.project_id.name}",
+                'note': _("Material consumption of %s items valued at %s %.2f requires storekeeper reconciliation.") % (
+                    len(self.line_ids), self.currency_id.symbol or '', self.total_consumption_cost
+                ),
+                'date_deadline': fields.Date.context_today(self),
+            })
 
         self.message_post(
             body=Markup(_("<strong>Material Consumption Submitted:</strong> Dispatched to Storekeeper for stock issue reconciliation.")),
@@ -205,6 +203,7 @@ class ContractorSiteConsumption(models.Model):
             'reconciled_by': self.env.user.id,
             'reconciliation_date': fields.Datetime.now(),
         })
+        self.env['res.users']._complete_contractor_todo_activities(self, feedback=_("Storekeeper reconciled material consumption."))
 
         # Activity to PM
         pm_user = self.project_id.user_id
@@ -342,6 +341,7 @@ class ContractorSiteConsumption(models.Model):
             'approver_id': self.env.user.id,
             'approval_date': fields.Datetime.now(),
         })
+        self.env['res.users']._complete_contractor_todo_activities(self, feedback=_("PM approved material consumption."))
 
         # Auto-trigger / sync Daily Cost Posting
         posting = self.env['contractor.daily.cost.posting'].get_or_create_daily_posting(

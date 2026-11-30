@@ -99,6 +99,40 @@ class ContractorProjectBudget(models.Model):
         if budgets:
             budgets.mapped('line_ids').sudo()._compute_line_consumption()
 
+    def action_refresh_live_consumption(self):
+        """Recomputes live committed/actual consumption across all budget lines and totals."""
+        self.ensure_one()
+        self.line_ids.sudo()._compute_line_consumption()
+        self._compute_revision_totals()
+        self._compute_budget_totals()
+        self.line_ids._compute_line_amounts()
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': _('Live Consumption Refreshed'),
+                'message': _("Committed POs and Actual GL consumption figures updated for '%s'.") % self.name,
+                'type': 'success',
+                'sticky': False,
+            },
+        }
+
+    def action_new_budget_revision(self):
+        """Opens a new Internal Budget Revision pre-linked to this Project Master Budget."""
+        self.ensure_one()
+        return {
+            'type': 'ir.actions.act_window',
+            'name': _('New Internal Budget Revision'),
+            'res_model': 'contractor.budget.revision',
+            'view_mode': 'form',
+            'views': [(False, 'form')],
+            'target': 'current',
+            'context': {
+                'default_budget_id': self.id,
+                'default_project_id': self.project_id.id,
+            },
+        }
+
     @api.model
     def check_budget_availability(self, project_id, cost_head, requested_amount, product_id=None):
         """Hard-Stop: Verifies whether sufficient remaining budget exists for a requested expenditure.
@@ -606,20 +640,18 @@ class ContractorBudgetRevision(models.Model):
         )
 
         # SOP chain: PM -> Manager (-> MD above threshold)
-        group_rec = self.env.ref('contractor_core.group_contractor_manager', raise_if_not_found=False)
-        if group_rec:
-            for user in (group_rec.all_user_ids | group_rec.user_ids).filtered(lambda u: u.active):
-                self.env['mail.activity'].create({
-                    'activity_type_id': self.env.ref('mail.mail_activity_data_todo').id,
-                    'res_model_id': self.env['ir.model']._get_id('contractor.budget.revision'),
-                    'res_id': self.id,
-                    'user_id': user.id,
-                    'summary': f"Review Internal Budget Revision {self.name} for {self.project_id.name}",
-                    'note': _("Revision: %s | Cost Head: %s | Requires Final MD Sign-Off: %s") % (
-                        self.revision_amount, self.cost_head, 'Yes' if self.requires_md_approval else 'No'
-                    ),
-                    'date_deadline': fields.Date.context_today(self),
-                })
+        for user in self.env['res.users']._get_contractor_group_users('contractor_core.group_contractor_manager', company=self.company_id):
+            self.env['mail.activity'].create({
+                'activity_type_id': self.env.ref('mail.mail_activity_data_todo').id,
+                'res_model_id': self.env['ir.model']._get_id('contractor.budget.revision'),
+                'res_id': self.id,
+                'user_id': user.id,
+                'summary': f"Review Internal Budget Revision {self.name} for {self.project_id.name}",
+                'note': _("Revision: %s | Cost Head: %s | Requires Final MD Sign-Off: %s") % (
+                    self.revision_amount, self.cost_head, 'Yes' if self.requires_md_approval else 'No'
+                ),
+                'date_deadline': fields.Date.context_today(self),
+            })
 
         self.message_post(
             body=Markup(_("<strong>Internal Budget Revision Submitted:</strong> Amount: %s | Requires MD After Manager Review: %s.")) % (
@@ -641,22 +673,21 @@ class ContractorBudgetRevision(models.Model):
             'approver_id': self.env.user.id,
             'approval_date': fields.Datetime.now(),
         })
+        self.env['res.users']._complete_contractor_todo_activities(self, feedback=_("Manager reviewed budget revision."))
 
         if self.requires_md_approval:
-            group_md = self.env.ref('contractor_core.group_contractor_md', raise_if_not_found=False)
-            if group_md:
-                for user in (group_md.all_user_ids | group_md.user_ids).filtered(lambda u: u.active):
-                    self.env['mail.activity'].create({
-                        'activity_type_id': self.env.ref('mail.mail_activity_data_todo').id,
-                        'res_model_id': self.env['ir.model']._get_id('contractor.budget.revision'),
-                        'res_id': self.id,
-                        'user_id': user.id,
-                        'summary': f"MD Approval Required: Budget Revision {self.name} ({self.project_id.name})",
-                        'note': _("Manager %s reviewed and endorsed revision %s. MD final approval required.") % (
-                            self.env.user.name, self.revision_amount
-                        ),
-                        'date_deadline': fields.Date.context_today(self),
-                    })
+            for user in self.env['res.users']._get_contractor_group_users('contractor_core.group_contractor_md', company=self.company_id):
+                self.env['mail.activity'].create({
+                    'activity_type_id': self.env.ref('mail.mail_activity_data_todo').id,
+                    'res_model_id': self.env['ir.model']._get_id('contractor.budget.revision'),
+                    'res_id': self.id,
+                    'user_id': user.id,
+                    'summary': f"MD Approval Required: Budget Revision {self.name} ({self.project_id.name})",
+                    'note': _("Manager %s reviewed and endorsed revision %s. MD final approval required.") % (
+                        self.env.user.name, self.revision_amount
+                    ),
+                    'date_deadline': fields.Date.context_today(self),
+                })
             self.message_post(
                 body=Markup(_("<strong>Manager Review Endorsed:</strong> Forwarded by %s to Managing Director for final threshold sign-off.")) % self.env.user.name,
                 message_type='notification',

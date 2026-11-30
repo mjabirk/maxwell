@@ -277,6 +277,20 @@ class ContractorEmployeeExitUx(models.Model):
             'context': {'default_current_employee_id': self.employee_id.id},
         }
 
+    def action_open_bulk_return_tools(self):
+        self.ensure_one()
+        return {
+            'name': _('Bulk Return Tools for %s') % self.employee_id.name,
+            'type': 'ir.actions.act_window',
+            'res_model': 'contractor.tool.bulk.wizard',
+            'view_mode': 'form',
+            'target': 'new',
+            'context': {
+                'default_action_type': 'return',
+                'default_employee_id': self.employee_id.id,
+            },
+        }
+
 
 class ContractorAgencyReconciliationUx(models.Model):
     _inherit = 'contractor.agency.reconciliation'

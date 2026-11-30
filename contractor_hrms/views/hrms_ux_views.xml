@@ -99,6 +99,12 @@
                             icon="fa-wrench">
                         <field name="assigned_tools_count" widget="statinfo" string="Assigned Tools"/>
                     </button>
+                    <button name="action_view_account_move"
+                            type="object"
+                            class="oe_stat_button"
+                            icon="fa-book"
+                            string="Settlement JE"
+                            invisible="not account_move_id"/>
                 </div>
             </xpath>
             <xpath expr="//notebook" position="before">
@@ -118,6 +124,7 @@
                                 Blocked (<field name="assigned_tools_count" readonly="1" class="oe_inline"/> Tools Held)
                             </span>
                             <button name="action_view_unreturned_tools" string="View Tools" type="object" class="btn btn-link btn-sm p-0 ms-1" invisible="tool_clearance_ready"/>
+                            <button name="action_open_bulk_return_tools" string="Bulk Return Tools" type="object" class="btn btn-sm btn-outline-danger ms-2" invisible="tool_clearance_ready"/>
                         </div>
                         <div class="col-md-4">
                             <strong>2. Advances &amp; Deductions: </strong>

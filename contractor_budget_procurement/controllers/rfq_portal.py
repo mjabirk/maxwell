@@ -33,6 +33,9 @@ class ContractorRfqPortalController(http.Controller):
         company = invite.company_id.sudo() or request.env.company.sudo()
         currency = invite.currency_id.sudo() or company.currency_id
         form_values = form_values or {}
+        is_deadline_passed = bool(
+            invite.deadline_date and fields.Date.today() > invite.deadline_date
+        )
         line_inputs = {}
         for line in invite.line_ids:
             raw_price = form_values.get(f'unit_price_{line.id}', line.quoted_price or 0.0)
@@ -49,7 +52,8 @@ class ContractorRfqPortalController(http.Controller):
             'invite': invite,
             'company': company,
             'currency': currency,
-            'readonly_mode': invite.state in ('submitted', 'approved', 'expired'),
+            'is_deadline_passed': is_deadline_passed,
+            'readonly_mode': invite.state in ('submitted', 'approved', 'expired') or is_deadline_passed,
             'attachment_links': self._prepare_attachment_links(invite),
             'error_message': error_message,
             'vendor_reference': form_values.get('vendor_reference', invite.vendor_reference or ''),
@@ -91,6 +95,13 @@ class ContractorRfqPortalController(http.Controller):
             qcontext = self._build_portal_context(
                 invite,
                 error_message=_("This RFQ invitation is no longer open for submission (Status: %s).") % invite.state,
+            )
+            return request.render('contractor_budget_procurement.rfq_portal_form', qcontext)
+
+        if invite.deadline_date and fields.Date.today() > invite.deadline_date:
+            qcontext = self._build_portal_context(
+                invite,
+                error_message=_("The submission deadline (%s) for this RFQ invitation has passed.") % invite.deadline_date,
             )
             return request.render('contractor_budget_procurement.rfq_portal_form', qcontext)
 

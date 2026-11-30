@@ -19,6 +19,20 @@
                     <field name="state" widget="statusbar" statusbar_visible="active,suspended,closed"/>
                 </header>
                 <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button name="action_view_vouchers"
+                                type="object"
+                                class="oe_stat_button"
+                                icon="fa-file-text-o">
+                            <field name="voucher_count" widget="statinfo" string="Vouchers"/>
+                        </button>
+                        <button name="action_view_cash_counts"
+                                type="object"
+                                class="oe_stat_button"
+                                icon="fa-check-square-o">
+                            <field name="count_audit_count" widget="statinfo" string="Cash Counts"/>
+                        </button>
+                    </div>
                     <div class="alert alert-danger" role="alert" invisible="not repeated_discrepancy_flag">
                         <strong>Repeated Discrepancy MD Alert:</strong> Multiple surprise count variances detected on this float.
                     </div>
@@ -156,6 +170,18 @@
                     <field name="state" widget="statusbar" statusbar_visible="draft,approved,paid"/>
                 </header>
                 <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button name="action_view_account_move"
+                                type="object"
+                                class="oe_stat_button"
+                                icon="fa-book"
+                                invisible="not move_id">
+                            <div class="o_stat_info">
+                                <span class="o_stat_text">Journal Entry</span>
+                            </div>
+                        </button>
+                    </div>
+                    <field name="move_id" invisible="1"/>
                     <div class="oe_title">
                         <label for="name" string="Voucher Reference"/>
                         <h1>
@@ -429,6 +455,26 @@
                     <field name="state" widget="statusbar" statusbar_visible="draft,approved,posted,reversed"/>
                 </header>
                 <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button name="action_view_account_move"
+                                type="object"
+                                class="oe_stat_button"
+                                icon="fa-book"
+                                invisible="not move_id">
+                            <div class="o_stat_info">
+                                <span class="o_stat_text">Journal Entry</span>
+                            </div>
+                        </button>
+                        <button name="action_view_reversal_move"
+                                type="object"
+                                class="oe_stat_button"
+                                icon="fa-undo"
+                                invisible="not reversal_move_id">
+                            <div class="o_stat_info">
+                                <span class="o_stat_text">Reversal JE</span>
+                            </div>
+                        </button>
+                    </div>
                     <div class="oe_title">
                         <label for="name" string="Provision Reference"/>
                         <h1>
@@ -534,19 +580,19 @@
                         </div>
                     </group>
                 </group>
-                <notebook invisible="not is_project_cost_head">
-                    <page string="Cost Head Reclassification Audit Trail" name="mapping_history">
-                        <field name="mapping_history_ids" readonly="1">
-                            <list string="Mapping History">
-                                <field name="effective_date"/>
-                                <field name="old_category"/>
-                                <field name="new_category"/>
-                                <field name="reason"/>
-                                <field name="authorized_by_id"/>
-                            </list>
-                        </field>
-                    </page>
-                </notebook>
+            </xpath>
+            <xpath expr="//notebook" position="inside">
+                <page string="Cost Head Reclassification Audit Trail" name="mapping_history" invisible="not is_project_cost_head">
+                    <field name="mapping_history_ids" readonly="1">
+                        <list string="Mapping History">
+                            <field name="effective_date"/>
+                            <field name="old_category"/>
+                            <field name="new_category"/>
+                            <field name="reason"/>
+                            <field name="authorized_by_id"/>
+                        </list>
+                    </field>
+                </page>
             </xpath>
         </field>
     </record>
@@ -568,6 +614,17 @@
                     <field name="state" widget="statusbar" statusbar_visible="draft,submitted,hr_verified,approved,disbursed,recovered"/>
                 </header>
                 <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button name="action_view_account_move"
+                                type="object"
+                                class="oe_stat_button"
+                                icon="fa-book"
+                                invisible="not account_move_id">
+                            <div class="o_stat_info">
+                                <span class="o_stat_text">Journal Entry</span>
+                            </div>
+                        </button>
+                    </div>
                     <div class="oe_title">
                         <label for="name" string="Advance Reference"/>
                         <h1><field name="name" readonly="1"/></h1>

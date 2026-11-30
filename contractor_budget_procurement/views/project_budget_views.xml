@@ -8,6 +8,17 @@
         <field name="arch" type="xml">
             <xpath expr="//sheet" position="before">
                 <header>
+                    <button name="action_refresh_live_consumption"
+                            string="Refresh Live Consumption"
+                            type="object"
+                            class="btn-secondary"
+                            groups="contractor_core.group_contractor_project_manager,contractor_core.group_contractor_procurement_officer,contractor_core.group_contractor_accountant,contractor_core.group_contractor_manager"/>
+                    <button name="action_new_budget_revision"
+                            string="New Budget Revision"
+                            type="object"
+                            class="btn-primary"
+                            invisible="not is_active"
+                            groups="contractor_core.group_contractor_project_manager,contractor_core.group_contractor_manager"/>
                     <button name="action_approve_override"
                             string="Authorize Budget Overrun Override"
                             type="object"

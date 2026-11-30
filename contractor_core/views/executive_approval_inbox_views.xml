@@ -78,9 +78,13 @@
                 <filter string="Nearing SLA" name="sla_warning" domain="[('sla_status', '=', 'warning')]"/>
                 <separator/>
                 <filter string="Quotations" name="type_quote" domain="[('document_type', '=', 'quotation')]"/>
+                <filter string="Variation Orders" name="type_vo" domain="[('document_type', '=', 'vo')]"/>
                 <filter string="Material Requisitions" name="type_mr" domain="[('document_type', '=', 'mr')]"/>
+                <filter string="Comparative Statements" name="type_cs" domain="[('document_type', '=', 'cs')]"/>
                 <filter string="Purchase Orders" name="type_po" domain="[('document_type', '=', 'po')]"/>
                 <filter string="Payments" name="type_pay" domain="[('document_type', '=', 'payment')]"/>
+                <filter string="Payroll Runs" name="type_payroll" domain="[('document_type', '=', 'payroll')]"/>
+                <filter string="Period Close" name="type_period_close" domain="[('document_type', '=', 'period_close')]"/>
                 <group>
                     <filter string="Document Type" name="group_by_type" context="{'group_by': 'document_type'}"/>
                     <filter string="SLA Status" name="group_by_sla" context="{'group_by': 'sla_status'}"/>

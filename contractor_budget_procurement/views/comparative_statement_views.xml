@@ -17,6 +17,18 @@
                             class="btn-info"
                             invisible="state != 'draft'"
                             groups="contractor_core.group_contractor_procurement_officer,contractor_core.group_contractor_manager"/>
+                    <button name="action_sync_all_portal_quotes"
+                            string="Sync All Submitted Portal Quotes"
+                            type="object"
+                            class="btn-secondary"
+                            invisible="state != 'draft'"
+                            groups="contractor_core.group_contractor_procurement_officer,contractor_core.group_contractor_manager"/>
+                    <button name="action_auto_select_lowest_compliant"
+                            string="Auto-Select Lowest Compliant Bids"
+                            type="object"
+                            class="btn-secondary"
+                            invisible="state != 'draft'"
+                            groups="contractor_core.group_contractor_procurement_officer,contractor_core.group_contractor_manager"/>
                     <button name="action_pm_approve"
                             string="Project Manager Approve"
                             type="object"
@@ -115,6 +127,26 @@
                                     <field name="compliance_notes"/>
                                     <field name="is_selected" widget="boolean"/>
                                     <field name="selection_justification" placeholder="Mandatory if non-lowest bid selected..."/>
+                                    <field name="currency_id" column_invisible="1"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Vendor RFQ Portal Invitations" name="page_rfq_invites">
+                            <field name="rfq_invite_ids" readonly="1">
+                                <list string="Portal Invitations">
+                                    <field name="name"/>
+                                    <field name="vendor_id"/>
+                                    <field name="vendor_email" optional="show"/>
+                                    <field name="deadline_date"/>
+                                    <field name="delivery_days"/>
+                                    <field name="total_quoted_amount" widget="monetary" options="{'currency_field': 'currency_id'}"/>
+                                    <field name="submitted_datetime" optional="show"/>
+                                    <field name="portal_url" widget="CopyClipboardChar" optional="show"/>
+                                    <field name="state" widget="badge"
+                                           decoration-info="state in ('draft', 'sent')"
+                                           decoration-warning="state == 'submitted'"
+                                           decoration-success="state == 'approved'"
+                                           decoration-danger="state == 'expired'"/>
                                     <field name="currency_id" column_invisible="1"/>
                                 </list>
                             </field>

@@ -442,13 +442,14 @@ class HrEmployee(models.Model):
             ('next_ticket_due_date', '<=', today),
         ])
 
-        group_hr = self.env.ref('contractor_core.group_contractor_hr_officer', raise_if_not_found=False)
-        hr_users = (group_hr.all_user_ids | group_hr.user_ids).filtered(lambda u: u.active) if group_hr else self.env['res.users']
         act_type_id = self.env.ref('mail.mail_activity_data_todo').id
         model_id = self.env['ir.model']._get_id('hr.employee')
         for emp in due_employees:
             emp.ticket_due_flag = True
             summary = f"Air Ticket Allowance Due: {emp.name}"
+            hr_users = self.env['res.users']._get_contractor_group_users(
+                'contractor_core.group_contractor_hr_officer', company=emp.company_id
+            )
             for user in hr_users:
                 existing = self.env['mail.activity'].search([
                     ('res_model_id', '=', model_id),

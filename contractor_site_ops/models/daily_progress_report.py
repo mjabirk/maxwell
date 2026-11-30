@@ -179,14 +179,40 @@ class ContractorDailyProgressReport(models.Model):
                 dpr.submission_deadline = False
                 dpr.is_late_submission = False
                 continue
-            cutoff_hour = (dpr.company_id or self.env.company).dpr_cutoff_hour or 9.0
+            company = dpr.company_id or self.env.company
+            cutoff_hour = company.dpr_cutoff_hour or 9.0
             hour_int = int(cutoff_hour) % 24
             minute_int = min(59, max(0, int(round((cutoff_hour % 1) * 60))))
             next_day = dpr.report_date + timedelta(days=1)
-            deadline = datetime.combine(next_day, time(hour=hour_int, minute=minute_int))
-            dpr.submission_deadline = deadline
+            local_deadline = datetime.combine(next_day, time(hour=hour_int, minute=minute_int))
+            deadline_utc = dpr._to_utc_cutoff(local_deadline, company=company)
+            dpr.submission_deadline = deadline_utc
             check_dt = dpr.submitted_datetime or dpr.create_date
-            dpr.is_late_submission = bool(check_dt and check_dt > deadline)
+            dpr.is_late_submission = bool(check_dt and check_dt > deadline_utc)
+
+    def action_pull_yesterday_planned_works(self):
+        """Copies planned_work_tomorrow from the most recent prior DPR for this project into work_done_summary."""
+        self.ensure_one()
+        self._ensure_state('draft', _("pull yesterday's planned works"))
+        if not self.project_id:
+            raise UserError(_("Please select a Project first."))
+        target_date = self.report_date or fields.Date.context_today(self)
+        prior_dpr = self.search([
+            ('id', '!=', self.id),
+            ('project_id', '=', self.project_id.id),
+            ('report_date', '<', target_date),
+            ('planned_work_tomorrow', '!=', False),
+        ], order='report_date desc, id desc', limit=1)
+        if not prior_dpr or not (prior_dpr.planned_work_tomorrow or '').strip():
+            raise UserError(_("No earlier DPR with 'Planned Works for Tomorrow' was found for Project %s.") % self.project_id.name)
+        pulled_text = prior_dpr.planned_work_tomorrow.strip()
+        existing = (self.work_done_summary or '').strip()
+        if existing:
+            if pulled_text not in existing:
+                self.work_done_summary = f"{existing}\n\n[From {prior_dpr.name} ({prior_dpr.report_date})]:\n{pulled_text}"
+        else:
+            self.work_done_summary = pulled_text
+        return True
 
     def _get_previous_working_day(self, target_date, project):
         """Calculates the previous working day based on project calendar or standard working days."""
@@ -311,6 +337,7 @@ class ContractorDailyProgressReport(models.Model):
             'state': 'pm_approved',
             'approval_date': fields.Datetime.now(),
         })
+        self.env['res.users']._complete_contractor_todo_activities(self, feedback=_("DPR approved by PM."))
 
         self.message_post(
             body=Markup(_("<strong>DPR Approved:</strong> Verified and signed off by Project Manager %s.")) % self.env.user.name,

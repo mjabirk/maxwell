@@ -141,6 +141,42 @@ class HrLeaveContractor(models.Model):
                     })
         return res
 
+    def action_create_leave_salary_request(self):
+        """Creates and opens a Leave Salary Request linked to this validated Permanent Employee leave."""
+        self.ensure_one()
+        if not (self.env.su or self.env.user.has_group('contractor_core.group_contractor_hr_officer')):
+            raise AccessError(_("Access Denied: Only HR Officers or Managers can initiate Leave Salary Requests."))
+        if self.state != 'validate':
+            raise UserError(_("Leave Salary Requests can only be created from validated leaves."))
+        if self.employee_id.workforce_category != 'permanent':
+            raise UserError(_("Leave Salary Requests are restricted to Permanent staff."))
+        if self.leave_salary_request_id:
+            return {
+                'type': 'ir.actions.act_window',
+                'name': self.leave_salary_request_id.name,
+                'res_model': 'contractor.leave.salary.request',
+                'res_id': self.leave_salary_request_id.id,
+                'view_mode': 'form',
+                'views': [(False, 'form')],
+                'target': 'current',
+            }
+        req = self.env['contractor.leave.salary.request'].create({
+            'employee_id': self.employee_id.id,
+            'leave_id': self.id,
+            'approved_amount': 0.0,
+        })
+        req._compute_leave_salary_amount()
+        self.leave_salary_request_id = req.id
+        return {
+            'type': 'ir.actions.act_window',
+            'name': req.name,
+            'res_model': 'contractor.leave.salary.request',
+            'res_id': req.id,
+            'view_mode': 'form',
+            'views': [(False, 'form')],
+            'target': 'current',
+        }
+
 
 # =========================================================================
 # 2. Leave Salary Calculator Model
@@ -218,6 +254,7 @@ class ContractorLeaveSalaryRequest(models.Model):
     approved_amount = fields.Monetary(
         string='Approved Payout Amount',
         currency_field='currency_id',
+        default=0.0,
         required=True,
         tracking=True,
     )

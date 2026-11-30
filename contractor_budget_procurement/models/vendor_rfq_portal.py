@@ -384,7 +384,9 @@ class ContractorRfqVendorInvite(models.Model):
                 ('state', '=', 'draft'),
             ], order='id desc', limit=1)
         if not cs:
-            cs = self.env['contractor.comparative.statement'].create({
+            cs = self.env['contractor.comparative.statement'].with_context(
+                skip_auto_populate_mr_lines=True
+            ).create({
                 'requisition_id': self.requisition_id.id,
             })
             if self.requisition_id.state == 'approved':
@@ -659,5 +661,55 @@ class ContractorComparativeStatementRfqPortal(models.Model):
                 'default_requisition_id': self.requisition_id.id,
                 'default_comparative_statement_id': self.id,
                 'default_deadline_date': self.requisition_id.required_date,
+            },
+        }
+
+    def action_sync_all_portal_quotes(self):
+        """Pulls all submitted/approved vendor RFQ portal invitations for this CS/MR into the bid matrix."""
+        self.ensure_one()
+        if self.state != 'draft':
+            raise UserError(_("Portal quotes can only be synced while the Comparative Statement is in Draft."))
+        domain = [
+            ('state', 'in', ('submitted', 'approved')),
+            ('total_quoted_amount', '>', 0.0),
+            '|',
+            ('comparative_statement_id', '=', self.id),
+            ('requisition_id', '=', self.requisition_id.id),
+        ]
+        invites = self.env['contractor.rfq.vendor.invite'].search(domain)
+        if not invites:
+            return {
+                'type': 'ir.actions.client',
+                'tag': 'display_notification',
+                'params': {
+                    'title': _('Sync Portal Quotes'),
+                    'message': _('No submitted vendor portal quotations with non-zero prices were found for %s.') % self.requisition_id.name,
+                    'type': 'warning',
+                    'sticky': False,
+                },
+            }
+        # Remove empty placeholder lines (lines without vendor & price) once real quotes arrive
+        empty_placeholders = self.line_ids.filtered(lambda l: not l.vendor_id and not l.quoted_price)
+        if empty_placeholders:
+            empty_placeholders.unlink()
+        synced_count = 0
+        for inv in invites:
+            already_synced = (inv.comparative_statement_id.id == self.id and inv.state == 'approved')
+            inv._upsert_lines_to_comparative_statement(self, attach_to_chatter=not already_synced)
+            inv.write({
+                'comparative_statement_id': self.id,
+                'state': 'approved',
+            })
+            synced_count += 1
+        if self.requisition_id.state == 'approved':
+            self.requisition_id.with_context(bypass_state_lock=True).write({'state': 'cs_in_progress'})
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': _('Portal Quotes Synced'),
+                'message': _('%d submitted vendor portal quotation(s) synced into this Comparative Statement.') % synced_count,
+                'type': 'success',
+                'sticky': False,
             },
         }

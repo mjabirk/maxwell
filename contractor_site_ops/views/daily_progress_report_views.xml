@@ -11,6 +11,11 @@
                             type="object"
                             class="btn-primary"
                             invisible="state != 'draft'"/>
+                    <button name="action_pull_yesterday_planned_works"
+                            string="Pull Yesterday's Planned Works"
+                            type="object"
+                            class="btn-secondary"
+                            invisible="state != 'draft' or not project_id"/>
                     <button name="action_pm_approve"
                             string="PM Verify &amp; Sign Off"
                             type="object"
@@ -236,7 +241,7 @@
                        decoration-info="state == 'draft'"
                        decoration-warning="state == 'submitted'"
                        decoration-success="state == 'pm_approved'"/>
-                <field name="issue_count" widget="statinfo" string="Issues"/>
+                <field name="issue_count" string="Issues"/>
                 <field name="is_late_submission" widget="boolean" optional="show"/>
                 <field name="is_entry_locked" widget="boolean" invisible="not is_entry_locked"/>
             </list>
@@ -256,6 +261,11 @@
                 <filter string="Draft" name="draft" domain="[('state', '=', 'draft')]"/>
                 <filter string="Submitted to PM" name="submitted" domain="[('state', '=', 'submitted')]"/>
                 <filter string="Approved by PM" name="pm_approved" domain="[('state', '=', 'pm_approved')]"/>
+                <separator/>
+                <filter string="Today" name="today" domain="[('report_date', '=', context_today().strftime('%Y-%m-%d'))]"/>
+                <filter string="This Week (7d)" name="this_week" domain="[('report_date', '&gt;=', (context_today() - relativedelta(days=7)).strftime('%Y-%m-%d'))]"/>
+                <filter string="My Projects" name="my_projects" domain="[('project_id.user_id', '=', uid)]"/>
+                <filter string="Late Submissions" name="late_submissions" domain="[('is_late_submission', '=', True)]"/>
                 <separator/>
                 <filter string="Late Amendment Authorized" name="late_amendment" domain="[('late_amendment_approved', '=', True)]"/>
                 <filter string="Prior DPR Override Active" name="prior_override" domain="[('missing_prior_dpr_override', '=', True)]"/>

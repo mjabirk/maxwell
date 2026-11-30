@@ -120,7 +120,7 @@
                                 <div class="col-md-3" groups="contractor_core.group_contractor_sales_admin,contractor_core.group_contractor_project_manager,contractor_core.group_contractor_accountant,contractor_core.group_contractor_manager">
                                     <span class="text-muted d-block">Margin Amount</span>
                                     <h4 class="text-success mb-0">
-                                        <field name="margin_amount" widget="monetary" options="{'currency_field': 'currency_id'}"/>
+                                        <field name="margin_amount" readonly="1" widget="monetary" options="{'currency_field': 'currency_id'}"/>
                                     </h4>
                                 </div>
                                 <div class="col-md-3" groups="contractor_core.group_contractor_sales_admin,contractor_core.group_contractor_project_manager,contractor_core.group_contractor_accountant,contractor_core.group_contractor_manager">
@@ -150,7 +150,7 @@
                                         <field name="hourly_cost_rate" widget="monetary" options="{'currency_field': 'currency_id'}" invisible="calculation_mode != 'hours_rate'"/>
                                         <field name="direct_amount" widget="monetary" options="{'currency_field': 'currency_id'}" invisible="calculation_mode != 'direct_amount'"/>
                                         <field name="subtotal_cost" widget="monetary" options="{'currency_field': 'currency_id'}" sum="Total Labor"/>
-                                        <field name="currency_id" invisible="1"/>
+                                        <field name="currency_id" column_invisible="1"/>
                                     </list>
                                 </field>
                             </div>
@@ -174,7 +174,7 @@
                                         <field name="manual_unit_cost" widget="monetary" options="{'currency_field': 'currency_id'}" invisible="not is_new_sku" required="is_new_sku"/>
                                         <field name="cost_basis_reason" invisible="not is_new_sku" required="is_new_sku"/>
                                         <field name="subtotal_cost" widget="monetary" options="{'currency_field': 'currency_id'}" sum="Total Material"/>
-                                        <field name="currency_id" invisible="1"/>
+                                        <field name="currency_id" column_invisible="1"/>
                                     </list>
                                 </field>
                             </div>
@@ -193,7 +193,7 @@
                                         <field name="description"/>
                                         <field name="issuing_authority"/>
                                         <field name="estimated_cost" widget="monetary" options="{'currency_field': 'currency_id'}" sum="Total Legal"/>
-                                        <field name="currency_id" invisible="1"/>
+                                        <field name="currency_id" column_invisible="1"/>
                                     </list>
                                 </field>
                             </div>
@@ -211,7 +211,7 @@
                                         <field name="misc_category"/>
                                         <field name="description"/>
                                         <field name="estimated_cost" widget="monetary" options="{'currency_field': 'currency_id'}" sum="Total Misc"/>
-                                        <field name="currency_id" invisible="1"/>
+                                        <field name="currency_id" column_invisible="1"/>
                                     </list>
                                 </field>
                             </div>
@@ -245,7 +245,7 @@
                                     <field name="editor_id"/>
                                     <field name="reason"/>
                                     <field name="total_value" widget="monetary" options="{'currency_field': 'currency_id'}"/>
-                                    <field name="currency_id" invisible="1"/>
+                                    <field name="currency_id" column_invisible="1"/>
                                 </list>
                             </field>
                         </page>
@@ -270,7 +270,7 @@
                 <field name="timeline_impact_days"/>
                 <field name="requires_md_approval"/>
                 <field name="state" widget="badge" decoration-success="state == 'integrated'" decoration-info="state in ('manager_approved', 'md_approved', 'client_accepted')" decoration-warning="state == 'submitted'" decoration-danger="state == 'declined'"/>
-                <field name="currency_id" invisible="1"/>
+                <field name="currency_id" column_invisible="1"/>
             </list>
         </field>
     </record>

@@ -15,9 +15,10 @@
                 <field name="approval_state" widget="badge"/>
                 <field name="total_value" widget="monetary" options="{'currency_field': 'currency_id'}"/>
                 <field name="cost" widget="monetary" options="{'currency_field': 'currency_id'}"/>
-                <field name="margin" widget="percentage"/>
+                <field name="margin" string="Margin (%)"/>
                 <field name="attachment_count" string="Attachments"/>
-                <field name="currency_id" invisible="1"/>
+                <field name="currency_id" column_invisible="1"/>
+                <button name="action_open_source_document" string="Open" type="object" icon="fa-external-link" class="btn-link"/>
             </list>
         </field>
     </record>
@@ -29,6 +30,13 @@
         <field name="arch" type="xml">
             <form string="Document Version Snapshot" create="0" delete="0" edit="0">
                 <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button name="action_open_source_document"
+                                type="object"
+                                class="oe_stat_button"
+                                icon="fa-external-link"
+                                string="Open Source Document"/>
+                    </div>
                     <div class="oe_title">
                         <label for="name" class="oe_edit_only" string="Version Snapshot"/>
                         <h1>

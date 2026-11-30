@@ -55,6 +55,20 @@ class ProjectProject(models.Model):
         store=True,
         help='Total contractual days added to project completion deadline from accepted VOs.',
     )
+    budget_count = fields.Integer(
+        string='Master Budgets Count',
+        compute='_compute_contract_stat_counts',
+    )
+    variation_order_count = fields.Integer(
+        string='Variation Orders Count',
+        compute='_compute_contract_stat_counts',
+    )
+
+    @api.depends('budget_ids', 'variation_order_ids')
+    def _compute_contract_stat_counts(self):
+        for project in self:
+            project.budget_count = len(project.budget_ids)
+            project.variation_order_count = len(project.variation_order_ids)
 
     @api.depends(
         'baseline_contract_value',
@@ -76,14 +90,22 @@ class ProjectProject(models.Model):
 
     def action_view_budgets(self):
         self.ensure_one()
-        return {
+        action = {
             'type': 'ir.actions.act_window',
             'name': _('Project Budgets'),
             'res_model': 'contractor.project.budget',
-            'view_mode': 'list,form',
             'domain': [('project_id', '=', self.id)],
             'context': {'default_project_id': self.id},
         }
+        if len(self.budget_ids) == 1:
+            action.update({
+                'view_mode': 'form',
+                'res_id': self.budget_ids.id,
+                'views': [(False, 'form')],
+            })
+        else:
+            action['view_mode'] = 'list,form'
+        return action
 
     def action_view_variation_orders(self):
         self.ensure_one()
@@ -94,6 +116,20 @@ class ProjectProject(models.Model):
             'view_mode': 'list,form',
             'domain': [('project_id', '=', self.id)],
             'context': {'default_project_id': self.id},
+        }
+
+    def action_view_sales_contract(self):
+        self.ensure_one()
+        if not self.sale_order_id:
+            return {'type': 'ir.actions.act_window_close'}
+        return {
+            'type': 'ir.actions.act_window',
+            'name': self.sale_order_id.display_name or _('Sales Contract'),
+            'res_model': 'sale.order',
+            'res_id': self.sale_order_id.id,
+            'view_mode': 'form',
+            'views': [(False, 'form')],
+            'target': 'current',
         }
 
 

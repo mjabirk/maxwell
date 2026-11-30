@@ -8,6 +8,7 @@ from odoo.tools import SQL
 # -------------------------------------------------------------------------
 class ContractorReportProjectProfitability(models.Model):
     _name = 'contractor.report.project.profitability'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'Project Profitability & Cost Variance Analysis'
     _auto = False
     _order = 'gross_margin desc, id desc'
@@ -72,6 +73,7 @@ class ContractorReportProjectProfitability(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportWIPOverUnderBilling(models.Model):
     _name = 'contractor.report.wip.over.under.billing'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'PoC Work-in-Progress (WIP) & Over/Under-Billing Schedule'
     _auto = False
     _order = 'period_date desc, id desc'
@@ -122,6 +124,7 @@ class ContractorReportWIPOverUnderBilling(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportRetentionDLP(models.Model):
     _name = 'contractor.report.retention.dlp'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'Retention Money & Defect Liability Period (DLP) Expiry Ageing'
     _auto = False
     _order = 'dlp_expiry_date asc, id desc'
@@ -181,6 +184,7 @@ class ContractorReportRetentionDLP(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportBankRecStatus(models.Model):
     _name = 'contractor.report.bank.rec.status'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'Bank Reconciliation Status & Unreconciled Variance Tracker'
     _auto = False
     _order = 'statement_date desc, id desc'
@@ -232,6 +236,7 @@ class ContractorReportBankRecStatus(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportARAgeingEscalation(models.Model):
     _name = 'contractor.report.ar.ageing.escalation'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'Accounts Receivable (AR) Aging & Milestone Escalation Log'
     _auto = False
     _order = 'days_overdue desc, id desc'
@@ -294,6 +299,7 @@ class ContractorReportARAgeingEscalation(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportAPAgeing(models.Model):
     _name = 'contractor.report.ap.ageing'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'Accounts Payable (AP) Aging & Trade Payables Schedule'
     _auto = False
     _order = 'days_overdue desc, id desc'
@@ -359,6 +365,7 @@ class ContractorReportAPAgeing(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportRPTLog(models.Model):
     _name = 'contractor.report.rpt.log'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'Related Party Transaction (RPT) Register & Materiality Review Log'
     _auto = False
     _order = 'invoice_date desc, id desc'
@@ -408,6 +415,7 @@ class ContractorReportRPTLog(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportPartnerCurrentAccount(models.Model):
     _name = 'contractor.report.partner.current.account'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'Partner & Shareholder Current Account Ledger (Injections vs Drawings)'
     _auto = False
     _order = 'net_partner_balance desc, id desc'
@@ -446,6 +454,7 @@ class ContractorReportPartnerCurrentAccount(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportPettyCashRec(models.Model):
     _name = 'contractor.report.petty.cash.rec'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'Petty Cash Float Reconciliation & Surprise Count Discrepancies'
     _auto = False
     _order = 'current_balance desc, id desc'
@@ -490,6 +499,7 @@ class ContractorReportPettyCashRec(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportNCADepreciation(models.Model):
     _name = 'contractor.report.nca.depreciation'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'Fixed Asset Register & Monthly Project Depreciation Schedule'
     _auto = False
     _order = 'acquisition_date desc, id desc'
@@ -544,6 +554,7 @@ class ContractorReportNCADepreciation(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportLoanCovenant(models.Model):
     _name = 'contractor.report.loan.covenant'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'Loan & Borrowing Facility Schedule & Covenant Compliance'
     _auto = False
     _order = 'maturity_date asc, id desc'
@@ -595,6 +606,7 @@ class ContractorReportLoanCovenant(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportMonthEndChecklist(models.Model):
     _name = 'contractor.report.month.end.checklist'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = '10-Point Period-End Close Checklist Progress & Gate Compliance'
     _auto = False
     _order = 'date_end desc, id desc'
@@ -644,6 +656,7 @@ class ContractorReportMonthEndChecklist(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportAuditQueryLog(models.Model):
     _name = 'contractor.report.audit.query.log'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'External Audit Query & Financial Adjustment Tracker'
     _auto = False
     _order = 'id desc'
@@ -689,6 +702,7 @@ class ContractorReportAuditQueryLog(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportMonthlyFinancialPack(models.Model):
     _name = 'contractor.report.monthly.financial.pack'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'Monthly Financial Close Pack & Executive KPI Summary'
     _auto = False
     _order = 'date_end desc, id desc'

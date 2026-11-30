@@ -114,12 +114,22 @@ class ContractorVersionMixin(models.AbstractModel):
 
     def action_view_versions(self):
         self.ensure_one()
+        res_ids = [self.id]
+        if hasattr(self, '_get_revision_family_ids'):
+            res_ids = self._get_revision_family_ids() or res_ids
+        elif 'parent_quote_id' in self._fields:
+            curr = self.parent_quote_id
+            visited = {self.id}
+            while curr and curr.id and curr.id not in visited:
+                visited.add(curr.id)
+                res_ids.append(curr.id)
+                curr = curr.parent_quote_id
         return {
             'name': _('Version Snapshots'),
             'type': 'ir.actions.act_window',
             'res_model': 'contractor.document.version',
             'view_mode': 'list,form',
-            'domain': [('res_model', '=', self._name), ('res_id', '=', self.id)],
+            'domain': [('res_model', '=', self._name), ('res_id', 'in', res_ids)],
             'context': {'default_res_model': self._name, 'default_res_id': self.id},
         }
 
@@ -1665,6 +1675,39 @@ class HrAttendance(models.Model):
         default=lambda self: self.env['project.project'].search([('company_id', '=', self.env.company.id)], limit=1).id,
         help='Project Code where site work or shifts were performed.',
     )
+
+
+class ResUsersContractorHelper(models.Model):
+    _inherit = 'res.users'
+
+    @api.model
+    def _get_contractor_group_users(self, group_xmlid, company=None):
+        """Returns active users in group_xmlid filtered by access to company."""
+        group = self.env.ref(group_xmlid, raise_if_not_found=False)
+        if not group:
+            return self.env['res.users']
+        users = (group.all_user_ids | group.user_ids).filtered(lambda u: u.active)
+        if company:
+            users = users.filtered(lambda u: not u.company_ids or company in u.company_ids or u.company_id == company)
+        return users
+
+    @api.model
+    def _complete_contractor_todo_activities(self, records, feedback=None):
+        """Marks open To-Do activities on the given records as done after workflow transitions."""
+        if not records or not records._ids:
+            return False
+        act_type = self.env.ref('mail.mail_activity_data_todo', raise_if_not_found=False)
+        model_id = self.env['ir.model']._get_id(records._name)
+        domain = [
+            ('res_model_id', '=', model_id),
+            ('res_id', 'in', [rid for rid in records.ids if isinstance(rid, int)]),
+        ]
+        if act_type:
+            domain.append(('activity_type_id', '=', act_type.id))
+        acts = self.env['mail.activity'].sudo().search(domain)
+        if acts:
+            acts.action_feedback(feedback=feedback)
+        return True
 
 
 # =========================================================================

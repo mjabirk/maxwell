@@ -64,6 +64,21 @@
                     <field name="state" widget="statusbar" statusbar_visible="draft,pending_donor_approval,donor_approved,approved,transferred"/>
                 </header>
                 <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button name="action_view_picking"
+                                type="object"
+                                class="oe_stat_button"
+                                icon="fa-truck"
+                                string="Stock Picking"
+                                invisible="not picking_id"/>
+                        <button name="action_view_account_move"
+                                type="object"
+                                class="oe_stat_button"
+                                icon="fa-book"
+                                string="Journal Entry"
+                                invisible="not account_move_id"
+                                groups="contractor_core.group_contractor_project_manager,contractor_core.group_contractor_accountant,contractor_core.group_contractor_manager"/>
+                    </div>
                     <div class="oe_title">
                         <label for="name" class="oe_edit_only" string="STN Reference"/>
                         <h1>
@@ -165,6 +180,7 @@
                     <page string="Store-by-Store Breakdown" name="page_stores">
                         <field name="line_ids" readonly="1">
                             <list string="Store Locations">
+                                <field name="product_id"/>
                                 <field name="warehouse_id"/>
                                 <field name="warehouse_type" widget="badge"
                                        decoration-info="warehouse_type == 'central'"

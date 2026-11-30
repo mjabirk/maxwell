@@ -120,7 +120,7 @@
                 <attribute name="invisible">contractor_quote_state not in ('cancelled', 'declined', 'lost') and state != 'cancel'</attribute>
             </xpath>
 
-            <!-- Revision Count Stat Button -->
+            <!-- Smart Buttons -->
             <xpath expr="//div[@name='button_box']" position="inside">
                 <button name="action_view_revisions"
                         type="object"
@@ -129,6 +129,26 @@
                         invisible="revision_count == 0">
                     <field name="revision_count" widget="statinfo" string="Revisions"/>
                 </button>
+                <button name="action_view_versions"
+                        type="object"
+                        class="oe_stat_button"
+                        icon="fa-history"
+                        invisible="version_count == 0">
+                    <field name="version_count" widget="statinfo" string="Snapshots"/>
+                </button>
+                <button name="action_view_project_budget"
+                        type="object"
+                        class="oe_stat_button"
+                        icon="fa-money"
+                        string="Master Budget"
+                        invisible="not project_id and not project_budget_id"
+                        groups="contractor_core.group_contractor_sales_admin,contractor_core.group_contractor_project_manager,contractor_core.group_contractor_procurement_officer,contractor_core.group_contractor_accountant,contractor_core.group_contractor_manager"/>
+                <button name="action_view_source_lead"
+                        type="object"
+                        class="oe_stat_button"
+                        icon="fa-filter"
+                        string="Source Lead"
+                        invisible="not lead_id"/>
             </xpath>
 
             <!-- Statusbar Widget -->
@@ -226,7 +246,7 @@
                         <div class="col-md-3" groups="contractor_core.group_contractor_sales_admin,contractor_core.group_contractor_accountant,contractor_core.group_contractor_manager">
                             <span class="text-muted d-block">Commercial Margin</span>
                             <h4 class="text-success mb-0">
-                                <field name="margin_amount" widget="monetary" options="{'currency_field': 'currency_id'}"/>
+                                <field name="margin_amount" readonly="1" widget="monetary" options="{'currency_field': 'currency_id'}"/>
                             </h4>
                         </div>
                         <div class="col-md-3" groups="contractor_core.group_contractor_sales_admin,contractor_core.group_contractor_accountant,contractor_core.group_contractor_manager">
@@ -268,7 +288,7 @@
                                 <field name="hourly_cost_rate" widget="monetary" options="{'currency_field': 'currency_id'}" invisible="calculation_mode != 'hours_rate'"/>
                                 <field name="direct_amount" widget="monetary" options="{'currency_field': 'currency_id'}" invisible="calculation_mode != 'direct_amount'"/>
                                 <field name="subtotal_cost" widget="monetary" options="{'currency_field': 'currency_id'}" sum="Total Labor"/>
-                                <field name="currency_id" invisible="1"/>
+                                <field name="currency_id" column_invisible="1"/>
                             </list>
                         </field>
                     </div>
@@ -296,7 +316,7 @@
                                 <field name="manual_unit_cost" widget="monetary" options="{'currency_field': 'currency_id'}" invisible="not is_new_sku" required="is_new_sku"/>
                                 <field name="cost_basis_reason" invisible="not is_new_sku" required="is_new_sku" decoration-warning="is_new_sku and not cost_basis_reason"/>
                                 <field name="subtotal_cost" widget="monetary" options="{'currency_field': 'currency_id'}" sum="Total Material"/>
-                                <field name="currency_id" invisible="1"/>
+                                <field name="currency_id" column_invisible="1"/>
                             </list>
                         </field>
                     </div>
@@ -315,7 +335,7 @@
                                 <field name="description"/>
                                 <field name="issuing_authority"/>
                                 <field name="estimated_cost" widget="monetary" options="{'currency_field': 'currency_id'}" sum="Total Legal"/>
-                                <field name="currency_id" invisible="1"/>
+                                <field name="currency_id" column_invisible="1"/>
                             </list>
                         </field>
                     </div>
@@ -333,7 +353,7 @@
                                 <field name="misc_category"/>
                                 <field name="description"/>
                                 <field name="estimated_cost" widget="monetary" options="{'currency_field': 'currency_id'}" sum="Total Misc"/>
-                                <field name="currency_id" invisible="1"/>
+                                <field name="currency_id" column_invisible="1"/>
                             </list>
                         </field>
                     </div>
@@ -385,9 +405,9 @@
                                 <field name="editor_id"/>
                                 <field name="reason"/>
                                 <field name="total_value" widget="monetary" options="{'currency_field': 'currency_id'}"/>
-                                <field name="margin" widget="percentage"/>
+                                <field name="margin" string="Margin (%)"/>
                                 <field name="attachment_count" string="Attachments"/>
-                                <field name="currency_id" invisible="1"/>
+                                <field name="currency_id" column_invisible="1"/>
                             </list>
                         </field>
                     </group>

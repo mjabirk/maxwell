@@ -140,7 +140,7 @@
                                            groups="contractor_core.group_contractor_storekeeper,contractor_core.group_contractor_project_manager,contractor_core.group_contractor_accountant,contractor_core.group_contractor_manager"/>
                                     <field name="subtotal_cost" widget="monetary" options="{'currency_field': 'currency_id'}" sum="Total Material Cost"
                                            groups="contractor_core.group_contractor_storekeeper,contractor_core.group_contractor_project_manager,contractor_core.group_contractor_accountant,contractor_core.group_contractor_manager"/>
-                                    <field name="variance_pct" widget="percentage" readonly="1" optional="show"/>
+                                    <field name="variance_pct" string="Variance (%)" readonly="1" optional="show"/>
                                     <field name="variance_flagged" widget="badge" decoration-danger="variance_flagged" readonly="1" optional="show"/>
                                     <field name="currency_id" column_invisible="1"/>
                                 </list>
@@ -206,7 +206,12 @@
                 <filter string="Declined" name="declined" domain="[('state', '=', 'declined')]"/>
                 <separator/>
                 <filter string="Variance Flagged" name="variance_flagged" domain="[('variance_flagged', '=', True)]"/>
+                <filter string="Late Amendment Requested" name="late_amendment_requested" domain="[('late_amendment_requested', '=', True)]"/>
                 <filter string="Late Amendment Approved" name="late_amendment" domain="[('late_amendment_approved', '=', True)]"/>
+                <separator/>
+                <filter string="Today" name="today" domain="[('consumption_date', '=', context_today().strftime('%Y-%m-%d'))]"/>
+                <filter string="This Week (7d)" name="this_week" domain="[('consumption_date', '&gt;=', (context_today() - relativedelta(days=7)).strftime('%Y-%m-%d'))]"/>
+                <filter string="My Projects" name="my_projects" domain="[('project_id.user_id', '=', uid)]"/>
                 <group>
                     <filter string="Project" name="group_by_project" context="{'group_by': 'project_id'}"/>
                     <filter string="Site Engineer" name="group_by_engineer" context="{'group_by': 'site_engineer_id'}"/>

@@ -30,12 +30,15 @@ class ContractorSlaTimer(models.AbstractModel):
         _logger.info("Contractor SLA Cron: Completed escalation run successfully.")
 
     @api.model
-    def _get_users_in_group(self, group_xmlid):
-        """Helper to find active users belonging to (or inheriting) a specific security group."""
+    def _get_users_in_group(self, group_xmlid, company=None):
+        """Helper to find active users belonging to (or inheriting) a specific security group for a company."""
         try:
             group = self.env.ref(group_xmlid, raise_if_not_found=False)
             if group:
-                return (group.all_user_ids | group.user_ids).filtered(lambda u: u.active)
+                users = (group.all_user_ids | group.user_ids).filtered(lambda u: u.active)
+                if company:
+                    users = users.filtered(lambda u: not u.company_ids or company in u.company_ids or u.company_id == company)
+                return users
         except Exception as e:
             _logger.warning("Error fetching users for group %s: %s", group_xmlid, e)
         return self.env['res.users']
@@ -145,8 +148,8 @@ class ContractorSlaTimer(models.AbstractModel):
             return
 
         SaleOrder = self.env['sale.order']
-        md_users = self._get_users_in_group('contractor_core.group_contractor_md')
-        manager_users = self._get_users_in_group('contractor_core.group_contractor_manager')
+        md_users = self._get_users_in_group('contractor_core.group_contractor_md', company=company)
+        manager_users = self._get_users_in_group('contractor_core.group_contractor_manager', company=company)
         has_contractor_state = 'contractor_quote_state' in SaleOrder._fields
 
         domain = [('company_id', '=', company.id)]
@@ -222,8 +225,8 @@ class ContractorSlaTimer(models.AbstractModel):
             return
 
         SaleOrder = self.env['sale.order']
-        sales_admins = self._get_users_in_group('contractor_core.group_contractor_sales_admin')
-        managers = self._get_users_in_group('contractor_core.group_contractor_manager')
+        sales_admins = self._get_users_in_group('contractor_core.group_contractor_sales_admin', company=company)
+        managers = self._get_users_in_group('contractor_core.group_contractor_manager', company=company)
         has_contractor_state = 'contractor_quote_state' in SaleOrder._fields
 
         domain = [('company_id', '=', company.id)]
@@ -292,8 +295,8 @@ class ContractorSlaTimer(models.AbstractModel):
             return
 
         VO = self.env['contractor.variation.order']
-        md_users = self._get_users_in_group('contractor_core.group_contractor_md')
-        manager_users = self._get_users_in_group('contractor_core.group_contractor_manager')
+        md_users = self._get_users_in_group('contractor_core.group_contractor_md', company=company)
+        manager_users = self._get_users_in_group('contractor_core.group_contractor_manager', company=company)
         vos = VO.search([
             ('company_id', '=', company.id),
             ('state', '=', 'submitted'),
@@ -354,8 +357,8 @@ class ContractorSlaTimer(models.AbstractModel):
             return
 
         MR = self.env['contractor.material.requisition']
-        md_users = self._get_users_in_group('contractor_core.group_contractor_md')
-        manager_users = self._get_users_in_group('contractor_core.group_contractor_manager')
+        md_users = self._get_users_in_group('contractor_core.group_contractor_md', company=company)
+        manager_users = self._get_users_in_group('contractor_core.group_contractor_manager', company=company)
         target_users = md_users | manager_users
 
         submitted_mrs = MR.search([
@@ -398,8 +401,8 @@ class ContractorSlaTimer(models.AbstractModel):
             return
 
         SaleOrder = self.env['sale.order']
-        managers = self._get_users_in_group('contractor_core.group_contractor_manager')
-        sales_admins = self._get_users_in_group('contractor_core.group_contractor_sales_admin')
+        managers = self._get_users_in_group('contractor_core.group_contractor_manager', company=company)
+        sales_admins = self._get_users_in_group('contractor_core.group_contractor_sales_admin', company=company)
         has_contractor_state = 'contractor_quote_state' in SaleOrder._fields
 
         followup_days = max(company.client_followup_days or 15, 1)

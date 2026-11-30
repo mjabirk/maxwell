@@ -74,20 +74,18 @@ class PurchaseOrder(models.Model):
             raise UserError(_("This Purchase Order is below the Executive Threshold and does not require MD approval."))
 
         self.md_approval_state = 'pending'
-        group_md = self.env.ref('contractor_core.group_contractor_md', raise_if_not_found=False)
-        if group_md:
-            for user in (group_md.all_user_ids | group_md.user_ids).filtered(lambda u: u.active):
-                self.env['mail.activity'].create({
-                    'activity_type_id': self.env.ref('mail.mail_activity_data_todo').id,
-                    'res_model_id': self.env['ir.model']._get_id('purchase.order'),
-                    'res_id': self.id,
-                    'user_id': user.id,
-                    'summary': f"Executive Clearance Required: PO {self.name}",
-                    'note': _("Purchase order of %s %.2f exceeds executive threshold. Approval required.") % (
-                        self.currency_id.symbol or '', self.amount_total
-                    ),
-                    'date_deadline': fields.Date.context_today(self),
-                })
+        for user in self.env['res.users']._get_contractor_group_users('contractor_core.group_contractor_md', company=self.company_id):
+            self.env['mail.activity'].create({
+                'activity_type_id': self.env.ref('mail.mail_activity_data_todo').id,
+                'res_model_id': self.env['ir.model']._get_id('purchase.order'),
+                'res_id': self.id,
+                'user_id': user.id,
+                'summary': f"Executive Clearance Required: PO {self.name}",
+                'note': _("Purchase order of %s %.2f exceeds executive threshold. Approval required.") % (
+                    self.currency_id.symbol or '', self.amount_total
+                ),
+                'date_deadline': fields.Date.context_today(self),
+            })
 
         self.message_post(
             body=Markup(_("<strong>Executive Approval Requested:</strong> Forwarded to Managing Director.")),
@@ -105,6 +103,7 @@ class PurchaseOrder(models.Model):
             'md_approver_id': self.env.user.id,
             'md_approval_date': fields.Datetime.now(),
         })
+        self.env['res.users']._complete_contractor_todo_activities(self, feedback=_("MD granted executive PO approval."))
         self.message_post(
             body=Markup(_("<strong>Executive Approval Granted:</strong> Authorized by Managing Director %s.")) % self.env.user.name,
             message_type='notification',
@@ -812,6 +811,82 @@ class ContractorLeftoverDisposition(models.Model):
                 vals['name'] = self.env['ir.sequence'].next_by_code('contractor.leftover.disposition') or _('New LOD')
         return super().create(vals_list)
 
+    def action_view_picking(self):
+        self.ensure_one()
+        if not self.picking_id:
+            return {'type': 'ir.actions.act_window_close'}
+        return {
+            'type': 'ir.actions.act_window',
+            'name': self.picking_id.display_name,
+            'res_model': 'stock.picking',
+            'res_id': self.picking_id.id,
+            'view_mode': 'form',
+            'views': [(False, 'form')],
+            'target': 'current',
+        }
+
+    def action_view_cost_adjustment_move(self):
+        self.ensure_one()
+        if not self.cost_adjustment_move_id:
+            return {'type': 'ir.actions.act_window_close'}
+        return {
+            'type': 'ir.actions.act_window',
+            'name': self.cost_adjustment_move_id.display_name,
+            'res_model': 'account.move',
+            'res_id': self.cost_adjustment_move_id.id,
+            'view_mode': 'form',
+            'views': [(False, 'form')],
+            'target': 'current',
+        }
+
+    def action_load_project_surplus_stock(self):
+        """Populates Draft LOD lines with all unreserved positive project stock across internal locations."""
+        self.ensure_one()
+        if self.state != 'draft':
+            raise UserError(_("Surplus stock can only be loaded while Leftover Disposition is in Draft."))
+        if not self.project_id:
+            raise UserError(_("Please select a Source Project first."))
+        quants = self.env['stock.quant'].sudo().search([
+            ('location_id.usage', '=', 'internal'),
+            ('quantity', '>', 0.0),
+            '|',
+            ('project_id', '=', self.project_id.id),
+            '&',
+            ('project_id', '=', False),
+            ('location_id.project_id', '=', self.project_id.id),
+        ])
+        by_product = {}
+        for q in quants:
+            if not q.product_id:
+                continue
+            avail = max((q.quantity or 0.0) - (q.reserved_quantity or 0.0), 0.0)
+            if avail > 0.0:
+                by_product[q.product_id] = by_product.get(q.product_id, 0.0) + avail
+        existing_pids = set(self.line_ids.mapped('product_id').ids)
+        new_lines = []
+        for prod, qty in by_product.items():
+            if prod.id in existing_pids:
+                continue
+            existing_pids.add(prod.id)
+            new_lines.append((0, 0, {
+                'product_id': prod.id,
+                'qty': qty,
+                'unit_cost': prod.standard_price or 0.0,
+            }))
+        if not new_lines:
+            return {
+                'type': 'ir.actions.client',
+                'tag': 'display_notification',
+                'params': {
+                    'title': _('Load Project Surplus Stock'),
+                    'message': _("No unreserved project stock found for '%s'.") % self.project_id.display_name,
+                    'type': 'info',
+                    'sticky': False,
+                },
+            }
+        self.write({'line_ids': new_lines})
+        return True
+
     def action_submit(self):
         self.ensure_one()
         if not self.line_ids:
@@ -825,20 +900,18 @@ class ContractorLeftoverDisposition(models.Model):
             raise UserError(_("Source Project and Target Project must be distinct."))
 
         self.state = 'submitted'
-        group_mgr = self.env.ref('contractor_core.group_contractor_manager', raise_if_not_found=False)
-        if group_mgr:
-            for user in (group_mgr.all_user_ids | group_mgr.user_ids).filtered(lambda u: u.active):
-                self.env['mail.activity'].create({
-                    'activity_type_id': self.env.ref('mail.mail_activity_data_todo').id,
-                    'res_model_id': self.env['ir.model']._get_id('contractor.leftover.disposition'),
-                    'res_id': self.id,
-                    'user_id': user.id,
-                    'summary': f"Approve Surplus Stock Disposition: {self.name}",
-                    'note': _("Disposition plan for project %s valued at %s %.2f requires approval.") % (
-                        self.project_id.name, self.currency_id.symbol or '', self.total_value
-                    ),
-                    'date_deadline': fields.Date.context_today(self),
-                })
+        for user in self.env['res.users']._get_contractor_group_users('contractor_core.group_contractor_manager', company=self.company_id):
+            self.env['mail.activity'].create({
+                'activity_type_id': self.env.ref('mail.mail_activity_data_todo').id,
+                'res_model_id': self.env['ir.model']._get_id('contractor.leftover.disposition'),
+                'res_id': self.id,
+                'user_id': user.id,
+                'summary': f"Approve Surplus Stock Disposition: {self.name}",
+                'note': _("Disposition plan for project %s valued at %s %.2f requires approval.") % (
+                    self.project_id.name, self.currency_id.symbol or '', self.total_value
+                ),
+                'date_deadline': fields.Date.context_today(self),
+            })
 
         self.message_post(
             body=Markup(_("<strong>Surplus Disposition Submitted:</strong> Forwarded to Contractor Manager for sign-off.")),
@@ -1428,6 +1501,57 @@ class ContractorStockAdjustmentNote(models.Model):
             message_type='notification',
             subtype_xmlid='mail.mt_note',
         )
+        return True
+
+    @api.onchange('warehouse_id')
+    def _onchange_warehouse_id_default_location(self):
+        if self.warehouse_id and self.warehouse_id.lot_stock_id:
+            self.location_id = self.warehouse_id.lot_stock_id
+
+    def action_load_location_stock(self):
+        """Pre-loads all positive-qty stock.quant products in location_id (and project) into SAN lines."""
+        self.ensure_one()
+        if self.state != 'draft':
+            raise UserError(_("Location stock can only be loaded while the Stock Adjustment Note is in Draft."))
+        if not self.location_id:
+            raise UserError(_("Please select a Storage Location first."))
+        domain = [
+            ('location_id', '=', self.location_id.id),
+            ('quantity', '>', 0.0),
+        ]
+        if self.project_id:
+            domain.append(('project_id', 'in', [self.project_id.id, False]))
+        else:
+            domain.append(('project_id', '=', False))
+        quants = self.env['stock.quant'].sudo().search(domain)
+        by_product = {}
+        for q in quants:
+            if not q.product_id:
+                continue
+            by_product[q.product_id] = by_product.get(q.product_id, 0.0) + (q.quantity or 0.0)
+        existing_pids = set(self.line_ids.mapped('product_id').ids)
+        new_lines = []
+        for prod, qty in by_product.items():
+            if prod.id in existing_pids:
+                continue
+            existing_pids.add(prod.id)
+            new_lines.append((0, 0, {
+                'product_id': prod.id,
+                'counted_qty': qty,
+                'unit_cost': prod.standard_price or 0.0,
+            }))
+        if not new_lines:
+            return {
+                'type': 'ir.actions.client',
+                'tag': 'display_notification',
+                'params': {
+                    'title': _('Load Location Stock'),
+                    'message': _('No additional stocked products found in %s.') % self.location_id.display_name,
+                    'type': 'info',
+                    'sticky': False,
+                },
+            }
+        self.write({'line_ids': new_lines})
         return True
 
     def action_decline(self):

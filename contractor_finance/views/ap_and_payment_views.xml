@@ -41,7 +41,7 @@
                 </div>
             </xpath>
 
-            <xpath expr="//field[@name='partner_id']" position="after">
+            <xpath expr="//group[@id='header_left_group']" position="inside">
                 <field name="project_id" options="{'no_create': True}"/>
             </xpath>
 
@@ -83,6 +83,12 @@
             <xpath expr="//header/button[@name='action_post']" position="attributes">
                 <attribute name="invisible">state != 'draft' or payment_type == 'outbound'</attribute>
             </xpath>
+            <xpath expr="//header/field[@name='state'][1]" position="attributes">
+                <attribute name="invisible">outstanding_account_type == 'asset_cash' or (payment_type == 'outbound' and state == 'draft')</attribute>
+            </xpath>
+            <xpath expr="//header/field[@name='state'][2]" position="attributes">
+                <attribute name="invisible">outstanding_account_type != 'asset_cash' or (payment_type == 'outbound' and state == 'draft')</attribute>
+            </xpath>
 
             <xpath expr="//header" position="inside">
                 <button name="action_prepare_payment"
@@ -115,7 +121,7 @@
                         class="btn btn-secondary"
                         invisible="payment_type != 'outbound' or state != 'draft' or payment_workflow_state not in ('rejected', 'prepared', 'approved')"
                         groups="contractor_core.group_contractor_accountant,contractor_core.group_contractor_senior_accountant,contractor_core.group_contractor_manager"/>
-                <field name="payment_workflow_state" widget="statusbar" statusbar_visible="draft,prepared,approved,released" invisible="payment_type != 'outbound'"/>
+                <field name="payment_workflow_state" widget="statusbar" statusbar_visible="draft,prepared,approved,released" invisible="payment_type != 'outbound' or state != 'draft'"/>
             </xpath>
 
             <xpath expr="//sheet" position="inside">
@@ -134,6 +140,45 @@
                         <field name="release_date" readonly="1"/>
                     </group>
                 </group>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- Inherit Journal Entries & Invoices/Bills Search Views with Project & RPT Filters -->
+    <record id="view_account_move_filter_contractor_finance" model="ir.ui.view">
+        <field name="name">account.move.select.contractor.finance</field>
+        <field name="model">account.move</field>
+        <field name="inherit_id" ref="account.view_account_move_filter"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='journal_id']" position="after">
+                <field name="project_id"/>
+            </xpath>
+            <xpath expr="//filter[@name='reversed']" position="after">
+                <separator/>
+                <filter string="Has Project" name="has_project" domain="[('project_id', '!=', False)]"/>
+                <filter string="Related Party (RPT)" name="rpt_transactions" domain="[('is_rpt_transaction', '=', True)]"/>
+            </xpath>
+            <xpath expr="//group" position="inside">
+                <filter string="Project" name="group_by_project" domain="[]" context="{'group_by': 'project_id'}"/>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="view_account_invoice_filter_contractor_finance" model="ir.ui.view">
+        <field name="name">account.invoice.select.contractor.finance</field>
+        <field name="model">account.move</field>
+        <field name="inherit_id" ref="account.view_account_invoice_filter"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='partner_id']" position="after">
+                <field name="project_id"/>
+            </xpath>
+            <xpath expr="//filter[@name='late']" position="after">
+                <separator/>
+                <filter string="Project Invoices / Bills" name="has_project" domain="[('project_id', '!=', False)]"/>
+                <filter string="Related Party (RPT)" name="rpt_transactions" domain="[('is_rpt_transaction', '=', True)]"/>
+            </xpath>
+            <xpath expr="//group" position="inside">
+                <filter string="Project" name="group_by_project" domain="[]" context="{'group_by': 'project_id'}"/>
             </xpath>
         </field>
     </record>

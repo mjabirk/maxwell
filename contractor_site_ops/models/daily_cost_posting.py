@@ -461,6 +461,74 @@ class ContractorDailyCostPosting(models.Model):
             },
         }
 
+    def action_bulk_post_selected(self):
+        """Posts all selected Draft Daily Cost Postings in batch for Accountants."""
+        if not (self.env.su or self.env.user.has_group('contractor_core.group_contractor_accountant')):
+            raise AccessError(_("Access Denied: Only Accountants or Managers can bulk-post Daily Cost Postings."))
+        drafts = self.filtered(lambda r: r.state == 'draft')
+        if not drafts:
+            raise UserError(_("No Draft Daily Cost Postings found in your selection."))
+        posted_count = 0
+        for rec in drafts:
+            rec.action_post_to_budget_and_accounts()
+            posted_count += 1
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': _('Bulk Cost Posting Complete'),
+                'message': _("%d Daily Cost Posting(s) posted to General Ledger and Master Budgets.") % posted_count,
+                'type': 'success',
+                'sticky': False,
+            },
+        }
+
+    @api.model
+    def action_run_daily_completeness_check(self, target_date=None):
+        """List-header completeness scan checking all active budgeted projects for missing activity today."""
+        check_date = fields.Date.to_date(target_date) if target_date else fields.Date.context_today(self)
+        active_budgets = self.env['contractor.project.budget'].sudo().search([
+            ('is_active', '=', True),
+            ('company_id', 'in', self.env.companies.ids or [self.env.company.id]),
+        ])
+        missing_projects = []
+        for budget in active_budgets:
+            proj = budget.project_id
+            if not proj or getattr(proj, 'active', True) is False:
+                continue
+            has_dpr = self.env['contractor.daily.progress.report'].sudo().search_count([
+                ('project_id', '=', proj.id), ('report_date', '=', check_date),
+            ])
+            has_att = self.env['contractor.site.attendance'].sudo().search_count([
+                ('project_id', '=', proj.id), ('attendance_date', '=', check_date),
+            ])
+            dcp = self.sudo().search([
+                ('project_id', '=', proj.id), ('cost_date', '=', check_date),
+            ], limit=1)
+            has_expl = bool(dcp and dcp.zero_activity_explanation)
+            if not (has_dpr or has_att or dcp or has_expl):
+                missing_projects.append(proj.display_name)
+        if missing_projects:
+            msg = _(
+                "Completeness Check (%s): Unexplained zero activity on %d active project(s): %s"
+            ) % (check_date, len(missing_projects), ", ".join(missing_projects))
+            notif_type = 'warning'
+        else:
+            msg = _(
+                "Completeness Check (%s): All active budgeted projects have site activity or zero-activity notes."
+            ) % check_date
+            notif_type = 'success'
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': _('Daily Accounting Completeness Check'),
+                'message': msg,
+                'type': notif_type,
+                'sticky': bool(missing_projects),
+            },
+        }
+
     def action_flag_correction_to_pm(self):
         """Accountant initiates a formal correction request instead of silently editing site figures."""
         self.ensure_one()

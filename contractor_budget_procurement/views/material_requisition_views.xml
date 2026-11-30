@@ -11,6 +11,11 @@
                             type="object"
                             class="btn-primary"
                             invisible="state != 'draft'"/>
+                    <button name="action_load_budgeted_materials"
+                            string="Load Budgeted Materials"
+                            type="object"
+                            class="btn-secondary"
+                            invisible="state != 'draft' or not project_id"/>
                     <button name="action_manager_approve"
                             string="Manager Approve"
                             type="object"
@@ -153,9 +158,10 @@
                                     <field name="timestamp"/>
                                     <field name="editor_id"/>
                                     <field name="reason"/>
-                                    <field name="total_value" widget="monetary" options="{'currency_field': 'currency_id'}"/>
+                                    <field name="total_value" widget="monetary" options="{'currency_field': 'currency_id'}"
+                                           groups="contractor_core.group_contractor_project_manager,contractor_core.group_contractor_procurement_officer,contractor_core.group_contractor_accountant,contractor_core.group_contractor_manager"/>
                                     <field name="attachment_count" string="Attachments"/>
-                                    <field name="currency_id" invisible="1"/>
+                                    <field name="currency_id" column_invisible="1"/>
                                 </list>
                             </field>
                         </page>

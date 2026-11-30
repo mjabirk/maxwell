@@ -33,6 +33,11 @@ class SalaryTransferSheet(models.TransientModel):
         ('qnb', 'Qatar National Bank'),
         ('cbq', 'Commercial Bank of Qatar')
     ], string='Bank', required=True, default='qnb')
+    payslip_run_id = fields.Many2one(
+        'hr.payslip.run',
+        string='Payroll Batch',
+        help='Select a Payroll Batch when generating WPS SIF directly from the standalone menu.',
+    )
 
     export_filename = fields.Char(
         string='File Name',
@@ -261,12 +266,13 @@ class SalaryTransferSheet(models.TransientModel):
             slips = runs.mapped('slip_ids')
         elif active_model == 'hr.payslip' and active_ids:
             slips = self.env['hr.payslip'].browse(active_ids)
-        elif context.get('active_id'):
-            # Fallback if triggered from a single form view without explicit active_model
+        elif context.get('active_id') and active_model == 'hr.payslip.run':
             run = self.env['hr.payslip.run'].browse(context.get('active_id'))
             slips = run.mapped('slip_ids')
+        elif self.payslip_run_id:
+            slips = self.payslip_run_id.mapped('slip_ids')
         if not slips:
-            raise UserError(_("No payslips found to process."))
+            raise UserError(_("No payslips found to process. Select a Payroll Batch first."))
 
         # -- DATE VALIDATION --
         date_ranges = set((slip.date_from, slip.date_to) for slip in slips)

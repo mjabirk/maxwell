@@ -621,6 +621,39 @@ class SaleOrder(models.Model):
             'domain': [('id', 'in', family_ids)],
         }
 
+    def action_view_project_budget(self):
+        self.ensure_one()
+        budgets = self.project_budget_id or self.env['contractor.project.budget'].search([
+            ('project_id', '=', self.project_id.id),
+        ])
+        action = {
+            'type': 'ir.actions.act_window',
+            'name': _('Project Master Budget'),
+            'res_model': 'contractor.project.budget',
+            'domain': [('project_id', '=', self.project_id.id)],
+            'context': {'default_project_id': self.project_id.id},
+        }
+        if len(budgets) == 1:
+            action.update({'view_mode': 'form', 'res_id': budgets.id, 'views': [(False, 'form')]})
+        else:
+            action['view_mode'] = 'list,form'
+        return action
+
+    def action_view_source_lead(self):
+        self.ensure_one()
+        lead = self.lead_id
+        if not lead:
+            return {'type': 'ir.actions.act_window_close'}
+        return {
+            'type': 'ir.actions.act_window',
+            'name': lead.display_name or _('Source Opportunity / Lead'),
+            'res_model': 'crm.lead',
+            'res_id': lead.id,
+            'view_mode': 'form',
+            'views': [(False, 'form')],
+            'target': 'current',
+        }
+
     def _sync_order_lines_from_estimation(self):
         """Ensures sales order line reflects the total proposed quotation value."""
         for order in self:
@@ -700,21 +733,19 @@ class SaleOrder(models.Model):
         if self.lead_id:
             self.lead_id.contractor_state = 'quoted'
 
-        # Notify Managers
-        mgr_group = self.env.ref('contractor_core.group_contractor_manager', raise_if_not_found=False)
-        if mgr_group:
-            for mgr in (mgr_group.all_user_ids | mgr_group.user_ids).filtered(lambda u: u.active):
-                self.env['mail.activity'].create({
-                    'activity_type_id': self.env.ref('mail.mail_activity_data_todo').id,
-                    'res_model_id': self.env['ir.model']._get_id('sale.order'),
-                    'res_id': self.id,
-                    'user_id': mgr.id,
-                    'summary': f"Review Cost Estimate: {self.name} ({self.partner_id.name})",
-                    'note': Markup(_("Quotation <b>%s</b> submitted for review. Margin: %.2f%% | Proposed: %s.")) % (
-                        self.name, self.effective_margin_pct, self.proposed_quotation_value
-                    ),
-                    'date_deadline': fields.Date.context_today(self),
-                })
+        # Notify Managers (company-scoped)
+        for mgr in self.env['res.users']._get_contractor_group_users('contractor_core.group_contractor_manager', company=self.company_id):
+            self.env['mail.activity'].create({
+                'activity_type_id': self.env.ref('mail.mail_activity_data_todo').id,
+                'res_model_id': self.env['ir.model']._get_id('sale.order'),
+                'res_id': self.id,
+                'user_id': mgr.id,
+                'summary': f"Review Cost Estimate: {self.name} ({self.partner_id.name})",
+                'note': Markup(_("Quotation <b>%s</b> submitted for review. Margin: %.2f%% | Proposed: %s.")) % (
+                    self.name, self.effective_margin_pct, self.proposed_quotation_value
+                ),
+                'date_deadline': fields.Date.context_today(self),
+            })
 
         self.message_post(
             body=Markup(_("<strong>Cost Estimate Submitted:</strong> Submitted by %s for Manager Review. Version v%s archived.")) % (
@@ -760,20 +791,19 @@ class SaleOrder(models.Model):
             'contractor_quote_state': 'approved_pending_release',
             'approved_date': now,
         })
+        self.env['res.users']._complete_contractor_todo_activities(self, feedback=_("Manager approved quotation."))
 
-        # Notify Sales Admins
-        sales_admin_group = self.env.ref('contractor_core.group_contractor_sales_admin', raise_if_not_found=False)
-        if sales_admin_group:
-            for admin in (sales_admin_group.all_user_ids | sales_admin_group.user_ids).filtered(lambda u: u.active):
-                self.env['mail.activity'].create({
-                    'activity_type_id': self.env.ref('mail.mail_activity_data_todo').id,
-                    'res_model_id': self.env['ir.model']._get_id('sale.order'),
-                    'res_id': self.id,
-                    'user_id': admin.id,
-                    'summary': f"Sales Release SLA (24h): Dispatch Quote {self.name}",
-                    'note': Markup(_("Quotation <b>%s</b> has been approved. Please perform commercial check and dispatch to client.")) % self.name,
-                    'date_deadline': fields.Date.context_today(self),
-                })
+        # Notify Sales Admins (company-scoped)
+        for admin in self.env['res.users']._get_contractor_group_users('contractor_core.group_contractor_sales_admin', company=self.company_id):
+            self.env['mail.activity'].create({
+                'activity_type_id': self.env.ref('mail.mail_activity_data_todo').id,
+                'res_model_id': self.env['ir.model']._get_id('sale.order'),
+                'res_id': self.id,
+                'user_id': admin.id,
+                'summary': f"Sales Release SLA (24h): Dispatch Quote {self.name}",
+                'note': Markup(_("Quotation <b>%s</b> has been approved. Please perform commercial check and dispatch to client.")) % self.name,
+                'date_deadline': fields.Date.context_today(self),
+            })
 
         self.message_post(
             body=Markup(_("<strong>Manager Approval Granted:</strong> Approved by %s. 24h Sales Release Timer activated.")) % self.env.user.name,
@@ -796,6 +826,7 @@ class SaleOrder(models.Model):
 
     def _callback_manager_return(self, reason=None):
         clean_reason = reason or self.last_action_reason or _('Returned to Draft by Contractor Manager')
+        self.env['res.users']._complete_contractor_todo_activities(self, feedback=clean_reason)
         for order in self:
             order._ensure_snapshot_archived(clean_reason, move_attachments=True)
 
@@ -834,6 +865,7 @@ class SaleOrder(models.Model):
             'client_dispatch_datetime': now,
             'state': 'sent',
         })
+        self.env['res.users']._complete_contractor_todo_activities(self, feedback=_("Dispatched to client."))
         if self.lead_id:
             self.lead_id.contractor_state = 'sent_to_client'
 
@@ -940,6 +972,7 @@ class SaleOrder(models.Model):
     def _finalize_closed_quotation(self, target_quote_state, default_reason, reason=None):
         """Shared transition handler for cancelling, declining, or marking a quotation lost."""
         clean_reason = reason or self.env.context.get('cancel_reason') or default_reason
+        self.env['res.users']._complete_contractor_todo_activities(self, feedback=clean_reason)
         for order in self:
             order.write({'contractor_quote_state': target_quote_state})
             order._ensure_snapshot_archived(clean_reason, move_attachments=True)

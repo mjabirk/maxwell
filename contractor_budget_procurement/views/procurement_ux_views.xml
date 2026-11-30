@@ -61,7 +61,8 @@
                         class="btn-secondary"/>
             </xpath>
             <xpath expr="//sheet" position="inside">
-                <div class="alert alert-light border py-2 mt-2 d-flex flex-wrap justify-content-between align-items-center" role="status" invisible="not project_id">
+                <div class="alert alert-light border py-2 mt-2 d-flex flex-wrap justify-content-between align-items-center" role="status" invisible="not project_id"
+                     groups="contractor_core.group_contractor_project_manager,contractor_core.group_contractor_procurement_officer,contractor_core.group_contractor_accountant,contractor_core.group_contractor_manager">
                     <div>
                         <span class="text-muted small text-uppercase me-1">Remaining Budget (Before MR):</span>
                         <strong class="me-3"><field name="budget_remaining_before" widget="monetary" readonly="1" class="oe_inline"/></strong>

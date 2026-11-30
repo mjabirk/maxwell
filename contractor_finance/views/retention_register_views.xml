@@ -30,6 +30,26 @@
                     <field name="state" widget="statusbar" statusbar_visible="held,dlp_expired_flagged,snag_cleared,approved_for_release,released"/>
                 </header>
                 <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button name="action_view_invoice"
+                                type="object"
+                                class="oe_stat_button"
+                                icon="fa-file-text-o"
+                                string="Source Invoice"
+                                invisible="not invoice_id"/>
+                        <button name="action_view_withholding_move"
+                                type="object"
+                                class="oe_stat_button"
+                                icon="fa-book"
+                                string="Withholding JE"
+                                invisible="not withholding_move_id"/>
+                        <button name="action_view_release_move"
+                                type="object"
+                                class="oe_stat_button"
+                                icon="fa-check-square-o"
+                                string="Release JE"
+                                invisible="not release_move_id"/>
+                    </div>
                     <div class="alert alert-warning" role="alert" invisible="state != 'dlp_expired_flagged'">
                         <strong>Defect Liability Period (DLP) Expired:</strong> Time limit reached.
                         Release is held pending Project Manager certification of the completed snag list.

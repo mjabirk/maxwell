@@ -122,7 +122,7 @@
             <xpath expr="//field[@name='amount_total']" position="after">
                 <field name="project_id" optional="show"/>
                 <field name="emergency_status_badge" string="Emergency Status" widget="badge" decoration-danger="1" optional="show"/>
-                <field name="requires_md_approval" invisible="1"/>
+                <field name="requires_md_approval" column_invisible="1"/>
                 <field name="md_approval_state" widget="badge" decoration-warning="md_approval_state == 'pending'" decoration-success="md_approval_state == 'approved'" invisible="not requires_md_approval"/>
             </xpath>
         </field>
@@ -146,6 +146,48 @@
         <field name="arch" type="xml">
             <xpath expr="//field[@name='partner_id']" position="after">
                 <field name="project_id" optional="show"/>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="view_purchase_order_filter_inherit_contractor" model="ir.ui.view">
+        <field name="name">request.quotation.select.inherit.contractor</field>
+        <field name="model">purchase.order</field>
+        <field name="inherit_id" ref="purchase.view_purchase_order_filter"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='origin']" position="after">
+                <field name="project_id"/>
+            </xpath>
+            <xpath expr="//filter[@name='approved']" position="after">
+                <separator/>
+                <filter name="has_project" string="Project Orders" domain="[('project_id', '!=', False)]"/>
+                <filter name="emergency_po" string="Emergency Purchases" domain="[('is_emergency_purchase', '=', True)]"/>
+                <filter name="central_stock_po" string="Central Stock" domain="[('is_central_stock_purchase', '=', True)]"/>
+                <filter name="pending_md_approval" string="Pending MD Approval" domain="[('requires_md_approval', '=', True), ('md_approval_state', 'in', ('not_required', 'pending'))]"/>
+            </xpath>
+            <xpath expr="//group" position="inside">
+                <filter string="Project" name="group_by_project" domain="[]" context="{'group_by': 'project_id'}"/>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="purchase_order_view_search_inherit_contractor" model="ir.ui.view">
+        <field name="name">purchase.order.select.inherit.contractor</field>
+        <field name="model">purchase.order</field>
+        <field name="inherit_id" ref="purchase.purchase_order_view_search"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='product_id']" position="after">
+                <field name="project_id"/>
+            </xpath>
+            <xpath expr="//filter[@name='invoiced']" position="after">
+                <separator/>
+                <filter name="has_project" string="Project Orders" domain="[('project_id', '!=', False)]"/>
+                <filter name="emergency_po" string="Emergency Purchases" domain="[('is_emergency_purchase', '=', True)]"/>
+                <filter name="central_stock_po" string="Central Stock" domain="[('is_central_stock_purchase', '=', True)]"/>
+                <filter name="pending_md_approval" string="Pending MD Approval" domain="[('requires_md_approval', '=', True), ('md_approval_state', 'in', ('not_required', 'pending'))]"/>
+            </xpath>
+            <xpath expr="//group" position="inside">
+                <filter string="Project" name="group_by_project" domain="[]" context="{'group_by': 'project_id'}"/>
             </xpath>
         </field>
     </record>

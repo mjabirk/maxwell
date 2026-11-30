@@ -179,6 +179,26 @@ class ContractorPeriodClose(models.Model):
         'period_close_id',
         string='External Audit Queries',
     )
+    audit_query_count = fields.Integer(
+        string='Audit Queries',
+        compute='_compute_audit_query_count',
+    )
+
+    @api.depends('audit_query_ids')
+    def _compute_audit_query_count(self):
+        for rec in self:
+            rec.audit_query_count = len(rec.audit_query_ids)
+
+    def action_view_audit_queries(self):
+        self.ensure_one()
+        return {
+            'type': 'ir.actions.act_window',
+            'name': _('Audit Queries for %s') % self.name,
+            'res_model': 'contractor.audit.query',
+            'view_mode': 'list,form',
+            'domain': [('period_close_id', '=', self.id)],
+            'context': {'default_period_close_id': self.id},
+        }
     year_end_manager_signed_off = fields.Boolean(
         string='Year-End Manager Sign-Off',
         default=False,

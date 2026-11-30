@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+<?xml version='1.0' encoding='UTF-8'?>
 <odoo>
 
     <!-- Project Profitability and Cost Variance List View -->
@@ -9,12 +9,13 @@
             <list string="Project Profitability &amp; Cost Variance" create="false" edit="false" delete="false">
                 <field name="project_id"/>
                 <field name="partner_id"/>
-                <field name="total_approved_budget"/>
-                <field name="committed_amount"/>
-                <field name="actual_cost_amount"/>
-                <field name="billed_amount"/>
-                <field name="gross_margin"/>
+                <field name="total_approved_budget" sum="Total"/>
+                <field name="committed_amount" sum="Total"/>
+                <field name="actual_cost_amount" sum="Total"/>
+                <field name="billed_amount" sum="Total"/>
+                <field name="gross_margin" sum="Total"/>
                 <field name="margin_erosion_pct"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -76,15 +77,16 @@
             <list string="PoC WIP &amp; Over/Under-Billing Schedule" create="false" edit="false" delete="false">
                 <field name="period_date"/>
                 <field name="wip_id"/>
-                <field name="name"/>
+                <field name="name" optional="hide"/>
                 <field name="project_id"/>
-                <field name="revised_contract_value"/>
+                <field name="revised_contract_value" sum="Total"/>
                 <field name="certified_progress_pct"/>
-                <field name="earned_revenue_to_date"/>
-                <field name="billed_to_date"/>
-                <field name="variance_amount"/>
+                <field name="earned_revenue_to_date" sum="Total"/>
+                <field name="billed_to_date" sum="Total"/>
+                <field name="variance_amount" sum="Total"/>
                 <field name="wip_classification"/>
-                <field name="adjustment_amount"/>
+                <field name="adjustment_amount" sum="Total"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -123,6 +125,11 @@
                 <field name="name"/>
                 <field name="project_id"/>
                 <field name="wip_classification"/>
+                <separator/>
+                <filter name="under_billed" string="Under-Billed (Contract Asset)" domain="[('wip_classification', '=', 'under_billing')]"/>
+                <filter name="over_billed" string="Over-Billed (Contract Liability)" domain="[('wip_classification', '=', 'over_billing')]"/>
+                <filter name="period_date_filter" string="Period Date" date="period_date"/>
+                <separator/>
                 <group>
                     <filter string="Project" name="group_by_project_id" context="{'group_by': 'project_id'}"/>
                     <filter string="WIP Classification" name="group_by_wip_classification" context="{'group_by': 'wip_classification'}"/>
@@ -147,17 +154,18 @@
             <list string="Retention Money &amp; DLP Expiry Ageing" create="false" edit="false" delete="false">
                 <field name="dlp_expiry_date"/>
                 <field name="retention_id"/>
-                <field name="name"/>
+                <field name="name" optional="hide"/>
                 <field name="project_id"/>
                 <field name="partner_id"/>
                 <field name="retention_type"/>
-                <field name="contract_amount"/>
+                <field name="contract_amount" sum="Total"/>
                 <field name="retention_pct"/>
-                <field name="retention_amount"/>
+                <field name="retention_amount" sum="Total"/>
                 <field name="days_to_dlp"/>
                 <field name="is_current_classification"/>
                 <field name="snags_rectified_confirmed"/>
                 <field name="state"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -197,6 +205,12 @@
                 <field name="project_id"/>
                 <field name="partner_id"/>
                 <field name="retention_type"/>
+                <separator/>
+                <filter name="dlp_expired" string="DLP Expired / Ready" domain="[('state', 'in', ('dlp_expired_flagged', 'snag_cleared', 'approved_for_release'))]"/>
+                <filter name="held" string="Currently Held" domain="[('state', '=', 'held')]"/>
+                <filter name="client_receivable" string="Client Receivable" domain="[('retention_type', '=', 'client_receivable')]"/>
+                <filter name="subcontractor_payable" string="Subcontractor Payable" domain="[('retention_type', '=', 'subcontractor_payable')]"/>
+                <separator/>
                 <group>
                     <filter string="Project" name="group_by_project_id" context="{'group_by': 'project_id'}"/>
                     <filter string="Contracting Party" name="group_by_partner_id" context="{'group_by': 'partner_id'}"/>
@@ -223,15 +237,16 @@
             <list string="Bank Rec Status &amp; Variance Tracker" create="false" edit="false" delete="false">
                 <field name="statement_date"/>
                 <field name="reconciliation_id"/>
-                <field name="name"/>
+                <field name="name" optional="hide"/>
                 <field name="journal_id"/>
-                <field name="gl_balance"/>
-                <field name="closing_balance"/>
-                <field name="unmatched_payments_total"/>
-                <field name="unmatched_receipts_total"/>
-                <field name="reconciled_difference"/>
+                <field name="gl_balance" sum="Total"/>
+                <field name="closing_balance" sum="Total"/>
+                <field name="unmatched_payments_total" sum="Total"/>
+                <field name="unmatched_receipts_total" sum="Total"/>
+                <field name="reconciled_difference" sum="Total"/>
                 <field name="is_balanced"/>
                 <field name="state"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -269,6 +284,11 @@
             <search string="Bank Rec Status &amp; Variance Tracker">
                 <field name="name"/>
                 <field name="journal_id"/>
+                <separator/>
+                <filter name="unbalanced" string="Out of Balance" domain="[('is_balanced', '=', False)]"/>
+                <filter name="pending_approval" string="Pending Manager Approval" domain="[('state', 'in', ('draft', 'submitted'))]"/>
+                <filter name="statement_date_filter" string="Statement Date" date="statement_date"/>
+                <separator/>
                 <group>
                     <filter string="Bank Journal" name="group_by_journal_id" context="{'group_by': 'journal_id'}"/>
                     <filter string="Balanced Status" name="group_by_is_balanced" context="{'group_by': 'is_balanced'}"/>
@@ -295,14 +315,15 @@
                 <field name="invoice_date"/>
                 <field name="invoice_date_due"/>
                 <field name="move_id"/>
-                <field name="name"/>
+                <field name="name" optional="hide"/>
                 <field name="partner_id"/>
                 <field name="project_id"/>
-                <field name="amount_total"/>
-                <field name="amount_residual"/>
+                <field name="amount_total" sum="Total"/>
+                <field name="amount_residual" sum="Total"/>
                 <field name="days_overdue"/>
                 <field name="ageing_bucket"/>
                 <field name="is_escalated"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -341,6 +362,11 @@
                 <field name="name"/>
                 <field name="partner_id"/>
                 <field name="project_id"/>
+                <separator/>
+                <filter name="escalated" string="Escalated Accounts" domain="[('is_escalated', '=', True)]"/>
+                <filter name="over_90" string="90+ Days Overdue" domain="[('ageing_bucket', '=', '90_plus')]"/>
+                <filter name="over_60" string="61-90 Days Overdue" domain="[('ageing_bucket', '=', '61_90')]"/>
+                <separator/>
                 <group>
                     <filter string="Client" name="group_by_partner_id" context="{'group_by': 'partner_id'}"/>
                     <filter string="Project" name="group_by_project_id" context="{'group_by': 'project_id'}"/>
@@ -368,15 +394,16 @@
                 <field name="invoice_date"/>
                 <field name="invoice_date_due"/>
                 <field name="move_id"/>
-                <field name="name"/>
+                <field name="name" optional="hide"/>
                 <field name="partner_id"/>
                 <field name="project_id"/>
-                <field name="amount_total"/>
-                <field name="amount_residual"/>
+                <field name="amount_total" sum="Total"/>
+                <field name="amount_residual" sum="Total"/>
                 <field name="days_overdue"/>
                 <field name="ageing_bucket"/>
                 <field name="is_match_hold"/>
                 <field name="three_way_match_status"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -415,6 +442,10 @@
                 <field name="name"/>
                 <field name="partner_id"/>
                 <field name="project_id"/>
+                <separator/>
+                <filter name="match_hold" string="On 3-Way Match Hold" domain="[('is_match_hold', '=', True)]"/>
+                <filter name="over_90" string="90+ Days Overdue" domain="[('ageing_bucket', '=', '90_plus')]"/>
+                <separator/>
                 <group>
                     <filter string="Vendor" name="group_by_partner_id" context="{'group_by': 'partner_id'}"/>
                     <filter string="Project" name="group_by_project_id" context="{'group_by': 'project_id'}"/>
@@ -441,13 +472,14 @@
             <list string="Related Party Transaction (RPT) Register" create="false" edit="false" delete="false">
                 <field name="invoice_date"/>
                 <field name="move_id"/>
-                <field name="name"/>
+                <field name="name" optional="hide"/>
                 <field name="partner_id"/>
                 <field name="rpt_id"/>
                 <field name="rpt_nature"/>
                 <field name="is_arms_length"/>
                 <field name="rpt_manager_approved"/>
-                <field name="amount_total"/>
+                <field name="amount_total" sum="Total"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -487,10 +519,14 @@
                 <field name="partner_id"/>
                 <field name="rpt_id"/>
                 <field name="rpt_nature"/>
+                <separator/>
+                <filter name="non_arms_length" string="Not at Arm Length" domain="[('is_arms_length', '=', False)]"/>
+                <filter name="unapproved_rpt" string="Pending RPT Sign-Off" domain="[('rpt_manager_approved', '=', False)]"/>
+                <separator/>
                 <group>
                     <filter string="Counterparty" name="group_by_partner_id" context="{'group_by': 'partner_id'}"/>
                     <filter string="Nature of Flow" name="group_by_rpt_nature" context="{'group_by': 'rpt_nature'}"/>
-                    <filter string="Arm&apos;s Length Certified" name="group_by_is_arms_length" context="{'group_by': 'is_arms_length'}"/>
+                    <filter string="Arm's Length Certified" name="group_by_is_arms_length" context="{'group_by': 'is_arms_length'}"/>
                     <filter string="Manager Approved" name="group_by_rpt_manager_approved" context="{'group_by': 'rpt_manager_approved'}"/>
                 </group>
             </search>
@@ -512,12 +548,13 @@
         <field name="arch" type="xml">
             <list string="Partner &amp; Shareholder Current Account" create="false" edit="false" delete="false">
                 <field name="account_record_id"/>
-                <field name="name"/>
+                <field name="name" optional="hide"/>
                 <field name="partner_id"/>
                 <field name="rpt_id"/>
-                <field name="total_injections"/>
-                <field name="total_drawings"/>
-                <field name="net_partner_balance"/>
+                <field name="total_injections" sum="Total"/>
+                <field name="total_drawings" sum="Total"/>
+                <field name="net_partner_balance" sum="Total"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -577,13 +614,14 @@
         <field name="arch" type="xml">
             <list string="Petty Cash Float Reconciliation Sheet" create="false" edit="false" delete="false">
                 <field name="float_id"/>
-                <field name="name"/>
+                <field name="name" optional="hide"/>
                 <field name="project_id"/>
                 <field name="custodian_id"/>
-                <field name="float_limit"/>
-                <field name="current_balance"/>
-                <field name="spent_amount"/>
+                <field name="float_limit" sum="Total"/>
+                <field name="current_balance" sum="Total"/>
+                <field name="spent_amount" sum="Total"/>
                 <field name="state"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -622,6 +660,10 @@
                 <field name="name"/>
                 <field name="project_id"/>
                 <field name="custodian_id"/>
+                <separator/>
+                <filter name="active_floats" string="Active Floats" domain="[('state', '=', 'active')]"/>
+                <filter name="suspended_floats" string="Suspended Floats" domain="[('state', '=', 'suspended')]"/>
+                <separator/>
                 <group>
                     <filter string="Project" name="group_by_project_id" context="{'group_by': 'project_id'}"/>
                     <filter string="Cashier" name="group_by_custodian_id" context="{'group_by': 'custodian_id'}"/>
@@ -648,14 +690,15 @@
                 <field name="acquisition_date"/>
                 <field name="asset_id"/>
                 <field name="asset_code"/>
-                <field name="name"/>
+                <field name="name" optional="hide"/>
                 <field name="project_id"/>
                 <field name="custodian_employee_id"/>
-                <field name="purchase_value"/>
-                <field name="cumulative_depreciation"/>
-                <field name="book_value"/>
+                <field name="purchase_value" sum="Total"/>
+                <field name="cumulative_depreciation" sum="Total"/>
+                <field name="book_value" sum="Total"/>
                 <field name="depreciation_method"/>
                 <field name="state"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -695,6 +738,10 @@
                 <field name="name"/>
                 <field name="project_id"/>
                 <field name="custodian_employee_id"/>
+                <separator/>
+                <filter name="running_assets" string="Active &amp; Depreciating" domain="[('state', '=', 'running')]"/>
+                <filter name="disposed_assets" string="Disposed / Written Off" domain="[('state', '=', 'disposed')]"/>
+                <separator/>
                 <group>
                     <filter string="Project Site" name="group_by_project_id" context="{'group_by': 'project_id'}"/>
                     <filter string="Method" name="group_by_depreciation_method" context="{'group_by': 'depreciation_method'}"/>
@@ -720,15 +767,16 @@
             <list string="Loan Facility &amp; Covenant Compliance" create="false" edit="false" delete="false">
                 <field name="maturity_date"/>
                 <field name="facility_id"/>
-                <field name="name"/>
+                <field name="name" optional="hide"/>
                 <field name="lender_id"/>
                 <field name="is_related_party_lender"/>
                 <field name="loan_type"/>
-                <field name="principal_amount"/>
-                <field name="outstanding_balance"/>
+                <field name="principal_amount" sum="Total"/>
+                <field name="outstanding_balance" sum="Total"/>
                 <field name="interest_rate_pct"/>
                 <field name="start_date"/>
                 <field name="days_to_maturity"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -767,6 +815,9 @@
                 <field name="name"/>
                 <field name="lender_id"/>
                 <field name="loan_type"/>
+                <separator/>
+                <filter name="rpt_lenders" string="Related Party Lenders" domain="[('is_related_party_lender', '=', True)]"/>
+                <separator/>
                 <group>
                     <filter string="Lender" name="group_by_lender_id" context="{'group_by': 'lender_id'}"/>
                     <filter string="Facility Type" name="group_by_loan_type" context="{'group_by': 'loan_type'}"/>
@@ -791,7 +842,7 @@
             <list string="10-Point Period-End Close Checklist" create="false" edit="false" delete="false">
                 <field name="date_end"/>
                 <field name="close_id"/>
-                <field name="name"/>
+                <field name="name" optional="hide"/>
                 <field name="period_type"/>
                 <field name="date_start"/>
                 <field name="completion_percentage"/>
@@ -799,6 +850,7 @@
                 <field name="state"/>
                 <field name="locked_by_id"/>
                 <field name="lock_date"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -837,6 +889,10 @@
                 <field name="name"/>
                 <field name="period_type"/>
                 <field name="state"/>
+                <separator/>
+                <filter name="gates_open" string="Open Gates Remaining" domain="[('all_gates_cleared', '=', False)]"/>
+                <filter name="open_periods" string="Open / In Review" domain="[('state', 'in', ('draft', 'in_review', 'reopened'))]"/>
+                <separator/>
                 <group>
                     <filter string="Close Type" name="group_by_period_type" context="{'group_by': 'period_type'}"/>
                     <filter string="Status" name="group_by_state" context="{'group_by': 'state'}"/>
@@ -861,13 +917,14 @@
         <field name="arch" type="xml">
             <list string="External Audit Query &amp; Adjustment Tracker" create="false" edit="false" delete="false">
                 <field name="query_id"/>
-                <field name="name"/>
+                <field name="name" optional="hide"/>
                 <field name="period_close_id"/>
                 <field name="query_ref"/>
                 <field name="auditor_firm"/>
                 <field name="status"/>
                 <field name="has_audit_adjustment"/>
-                <field name="adjustment_amount"/>
+                <field name="adjustment_amount" sum="Total"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -906,6 +963,10 @@
                 <field name="name"/>
                 <field name="query_ref"/>
                 <field name="auditor_firm"/>
+                <separator/>
+                <filter name="open_queries" string="Open Queries" domain="[('status', '=', 'open')]"/>
+                <filter name="with_adjustment" string="Has Audit Adjustment" domain="[('has_audit_adjustment', '=', True)]"/>
+                <separator/>
                 <group>
                     <filter string="Audit Firm" name="group_by_auditor_firm" context="{'group_by': 'auditor_firm'}"/>
                     <filter string="Inquiry Status" name="group_by_status" context="{'group_by': 'status'}"/>
@@ -943,6 +1004,7 @@
                 <field name="provisions_posted" sum="Total Provisions"/>
                 <field name="state" widget="badge"/>
                 <field name="company_id" groups="base.group_multi_company"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -980,6 +1042,10 @@
             <search string="Monthly Financial Close Pack">
                 <field name="name"/>
                 <field name="period_type"/>
+                <separator/>
+                <filter name="locked_periods" string="Locked Periods" domain="[('state', '=', 'locked')]"/>
+                <filter name="all_cleared" string="All Gates Cleared" domain="[('all_gates_cleared', '=', True)]"/>
+                <separator/>
                 <group>
                     <filter string="Period Type" name="group_by_period_type" context="{'group_by': 'period_type'}"/>
                     <filter string="Status" name="group_by_state" context="{'group_by': 'state'}"/>

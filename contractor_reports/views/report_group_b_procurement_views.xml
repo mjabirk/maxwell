@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+<?xml version='1.0' encoding='UTF-8'?>
 <odoo>
 
     <!-- Real-Time Consolidated Stock Analysis List View -->
@@ -12,11 +12,12 @@
                 <field name="location_id"/>
                 <field name="warehouse_id"/>
                 <field name="project_id"/>
-                <field name="quantity"/>
-                <field name="reserved_quantity"/>
-                <field name="available_quantity"/>
+                <field name="quantity" sum="Total"/>
+                <field name="reserved_quantity" sum="Total"/>
+                <field name="available_quantity" sum="Total"/>
                 <field name="standard_price"/>
-                <field name="inventory_value"/>
+                <field name="inventory_value" sum="Total"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -86,10 +87,11 @@
                 <field name="donor_project_id"/>
                 <field name="receiving_project_id"/>
                 <field name="product_id"/>
-                <field name="transfer_qty"/>
+                <field name="transfer_qty" sum="Total"/>
                 <field name="unit_cost"/>
-                <field name="total_cost"/>
+                <field name="total_cost" sum="Total"/>
                 <field name="state"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -129,6 +131,10 @@
                 <field name="donor_project_id"/>
                 <field name="receiving_project_id"/>
                 <field name="product_id"/>
+                <separator/>
+                <filter name="in_transit" string="Transferred / In Transit" domain="[('state', '=', 'transferred')]"/>
+                <filter name="pending_approval" string="Submitted / Donor Approved" domain="[('state', 'in', ('submitted', 'donor_approved'))]"/>
+                <separator/>
                 <group>
                     <filter string="Donor Project" name="group_by_donor_project_id" context="{'group_by': 'donor_project_id'}"/>
                     <filter string="Receiving Project" name="group_by_receiving_project_id" context="{'group_by': 'receiving_project_id'}"/>
@@ -162,6 +168,7 @@
                 <field name="is_sla_breached"/>
                 <field name="escalated_to_md"/>
                 <field name="state"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -201,6 +208,11 @@
                 <field name="project_id"/>
                 <field name="requested_by"/>
                 <field name="approver_id"/>
+                <separator/>
+                <filter name="sla_breached" string="SLA Breached" domain="[('is_sla_breached', '=', True)]"/>
+                <filter name="escalated_md" string="Escalated to MD" domain="[('escalated_to_md', '=', True)]"/>
+                <filter name="submitted" string="Pending Approval" domain="[('state', '=', 'submitted')]"/>
+                <separator/>
                 <group>
                     <filter string="Approver" name="group_by_approver_id" context="{'group_by': 'approver_id'}"/>
                     <filter string="Project" name="group_by_project_id" context="{'group_by': 'project_id'}"/>
@@ -231,6 +243,7 @@
                 <field name="state"/>
                 <field name="last_action_reason"/>
                 <field name="approver_id"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -269,6 +282,9 @@
                 <field name="mr_id"/>
                 <field name="project_id"/>
                 <field name="approver_id"/>
+                <separator/>
+                <filter name="approved_mrs" string="Approved / PO Created" domain="[('state', 'in', ('approved', 'cs_in_progress', 'po_created', 'done'))]"/>
+                <separator/>
                 <group>
                     <filter string="Project" name="group_by_project_id" context="{'group_by': 'project_id'}"/>
                     <filter string="Version Number" name="group_by_version_number" context="{'group_by': 'version_number'}"/>
@@ -294,12 +310,13 @@
                 <field name="override_date"/>
                 <field name="budget_id"/>
                 <field name="project_id"/>
-                <field name="total_approved_budget"/>
-                <field name="committed_amount"/>
-                <field name="actual_cost_amount"/>
-                <field name="remaining_budget"/>
+                <field name="total_approved_budget" sum="Total"/>
+                <field name="committed_amount" sum="Total"/>
+                <field name="actual_cost_amount" sum="Total"/>
+                <field name="remaining_budget" sum="Total"/>
                 <field name="override_user_id"/>
                 <field name="override_reason"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -338,6 +355,9 @@
                 <field name="budget_id"/>
                 <field name="project_id"/>
                 <field name="override_user_id"/>
+                <separator/>
+                <filter name="override_date_filter" string="Override Date" date="override_date"/>
+                <separator/>
                 <group>
                     <filter string="Project" name="group_by_project_id" context="{'group_by': 'project_id'}"/>
                     <filter string="Authorized User" name="group_by_override_user_id" context="{'group_by': 'override_user_id'}"/>
@@ -364,11 +384,12 @@
                 <field name="name"/>
                 <field name="project_id"/>
                 <field name="requisition_id"/>
-                <field name="vendor_count"/>
+                <field name="vendor_count" sum="Total"/>
                 <field name="is_compliant"/>
                 <field name="is_sole_source"/>
-                <field name="selected_quote_amount"/>
+                <field name="selected_quote_amount" sum="Total"/>
                 <field name="state"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -407,6 +428,11 @@
                 <field name="name"/>
                 <field name="project_id"/>
                 <field name="requisition_id"/>
+                <separator/>
+                <filter name="non_compliant" string="Non-Compliant" domain="[('is_compliant', '=', False)]"/>
+                <filter name="sole_source" string="Sole Source" domain="[('is_sole_source', '=', True)]"/>
+                <filter name="pending_approval" string="Pending Approval" domain="[('state', 'in', ('submitted', 'manager_approved', 'md_approved'))]"/>
+                <separator/>
                 <group>
                     <filter string="Project" name="group_by_project_id" context="{'group_by': 'project_id'}"/>
                     <filter string="Compliant" name="group_by_is_compliant" context="{'group_by': 'is_compliant'}"/>
@@ -434,8 +460,9 @@
                 <field name="name"/>
                 <field name="project_id"/>
                 <field name="sole_source_reason"/>
-                <field name="selected_quote_amount"/>
+                <field name="selected_quote_amount" sum="Total"/>
                 <field name="state"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -473,6 +500,10 @@
             <search string="Sole-Source Procurements with Justification">
                 <field name="name"/>
                 <field name="project_id"/>
+                <separator/>
+                <filter name="approved_pos" string="POs Created" domain="[('state', '=', 'pos_created')]"/>
+                <filter name="pending_approval" string="Pending Approval" domain="[('state', 'in', ('submitted', 'manager_approved', 'md_approved'))]"/>
+                <separator/>
                 <group>
                     <filter string="Project" name="group_by_project_id" context="{'group_by': 'project_id'}"/>
                     <filter string="Status" name="group_by_state" context="{'group_by': 'state'}"/>
@@ -502,7 +533,8 @@
                 <field name="version_number"/>
                 <field name="state"/>
                 <field name="last_action_reason"/>
-                <field name="amount_total"/>
+                <field name="amount_total" sum="Total"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -541,6 +573,10 @@
                 <field name="name"/>
                 <field name="partner_id"/>
                 <field name="project_id"/>
+                <separator/>
+                <filter name="confirmed_pos" string="Confirmed POs" domain="[('state', 'in', ('purchase', 'done'))]"/>
+                <filter name="to_approve" string="Pending Approval" domain="[('state', '=', 'to approve')]"/>
+                <separator/>
                 <group>
                     <filter string="Vendor" name="group_by_partner_id" context="{'group_by': 'partner_id'}"/>
                     <filter string="Project" name="group_by_project_id" context="{'group_by': 'project_id'}"/>
@@ -568,9 +604,10 @@
                 <field name="name"/>
                 <field name="partner_id"/>
                 <field name="product_id"/>
-                <field name="product_qty"/>
+                <field name="product_qty" sum="Total"/>
                 <field name="origin"/>
                 <field name="state"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -609,6 +646,10 @@
                 <field name="name"/>
                 <field name="partner_id"/>
                 <field name="product_id"/>
+                <separator/>
+                <filter name="done_returns" string="Completed Returns" domain="[('state', '=', 'done')]"/>
+                <filter name="date_filter" string="Transfer Date" date="date"/>
+                <separator/>
                 <group>
                     <filter string="Vendor" name="group_by_partner_id" context="{'group_by': 'partner_id'}"/>
                     <filter string="Rejected Material" name="group_by_product_id" context="{'group_by': 'product_id'}"/>
@@ -635,10 +676,11 @@
                 <field name="name"/>
                 <field name="partner_id"/>
                 <field name="project_id"/>
-                <field name="amount_total"/>
+                <field name="amount_total" sum="Total"/>
                 <field name="days_held"/>
                 <field name="three_way_match_status"/>
                 <field name="match_exception_reason"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -677,6 +719,10 @@
                 <field name="name"/>
                 <field name="partner_id"/>
                 <field name="project_id"/>
+                <separator/>
+                <filter name="active_exception" string="3-Way Exceptions" domain="[('three_way_match_status', '=', 'exception')]"/>
+                <filter name="manually_cleared" string="Manually Cleared" domain="[('three_way_match_status', '=', 'manually_cleared')]"/>
+                <separator/>
                 <group>
                     <filter string="Vendor" name="group_by_partner_id" context="{'group_by': 'partner_id'}"/>
                     <filter string="Project" name="group_by_project_id" context="{'group_by': 'project_id'}"/>
@@ -704,9 +750,10 @@
                 <field name="payment_id"/>
                 <field name="partner_id"/>
                 <field name="purchase_order_id"/>
-                <field name="amount"/>
+                <field name="amount" sum="Total"/>
                 <field name="days_outstanding"/>
                 <field name="payment_workflow_state"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -745,6 +792,10 @@
                 <field name="payment_id"/>
                 <field name="partner_id"/>
                 <field name="purchase_order_id"/>
+                <separator/>
+                <filter name="released" string="Released" domain="[('payment_workflow_state', '=', 'released')]"/>
+                <filter name="in_workflow" string="Pending Approval / Release" domain="[('payment_workflow_state', 'in', ('draft', 'prepared', 'approved'))]"/>
+                <separator/>
                 <group>
                     <filter string="Vendor" name="group_by_partner_id" context="{'group_by': 'partner_id'}"/>
                     <filter string="Workflow State" name="group_by_payment_workflow_state" context="{'group_by': 'payment_workflow_state'}"/>
@@ -770,13 +821,14 @@
                 <field name="preparation_date"/>
                 <field name="payment_id"/>
                 <field name="partner_id"/>
-                <field name="amount"/>
+                <field name="amount" sum="Total"/>
                 <field name="payment_workflow_state"/>
                 <field name="prepared_by_id"/>
                 <field name="approved_by_id"/>
                 <field name="released_by_id"/>
                 <field name="approval_sla_hours"/>
                 <field name="release_sla_hours"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -816,6 +868,11 @@
                 <field name="partner_id"/>
                 <field name="prepared_by_id"/>
                 <field name="approved_by_id"/>
+                <separator/>
+                <filter name="pending_review" string="Pending Checker / Release" domain="[('payment_workflow_state', 'in', ('prepared', 'approved'))]"/>
+                <filter name="rejected" string="Rejected" domain="[('payment_workflow_state', '=', 'rejected')]"/>
+                <filter name="released" string="Released" domain="[('payment_workflow_state', '=', 'released')]"/>
+                <separator/>
                 <group>
                     <filter string="Status" name="group_by_payment_workflow_state" context="{'group_by': 'payment_workflow_state'}"/>
                     <filter string="Checker (Manager)" name="group_by_approved_by_id" context="{'group_by': 'approved_by_id'}"/>
@@ -843,8 +900,9 @@
                 <field name="name"/>
                 <field name="project_id"/>
                 <field name="disposition_type"/>
-                <field name="total_value"/>
+                <field name="total_value" sum="Total"/>
                 <field name="state"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -882,6 +940,10 @@
             <search string="Leftover Material Disposition Register">
                 <field name="name"/>
                 <field name="project_id"/>
+                <separator/>
+                <filter name="pending_action" string="Submitted / Approved" domain="[('state', 'in', ('submitted', 'approved'))]"/>
+                <filter name="write_offs" string="Write-Offs" domain="[('disposition_type', '=', 'write_off')]"/>
+                <separator/>
                 <group>
                     <filter string="Project" name="group_by_project_id" context="{'group_by': 'project_id'}"/>
                     <filter string="Strategy" name="group_by_disposition_type" context="{'group_by': 'disposition_type'}"/>
@@ -910,12 +972,13 @@
                 <field name="location_id"/>
                 <field name="project_id"/>
                 <field name="product_id"/>
-                <field name="system_qty"/>
-                <field name="counted_qty"/>
-                <field name="variance_qty"/>
+                <field name="system_qty" sum="Total"/>
+                <field name="counted_qty" sum="Total"/>
+                <field name="variance_qty" sum="Total"/>
                 <field name="unit_cost"/>
-                <field name="variance_value"/>
+                <field name="variance_value" sum="Total"/>
                 <field name="state"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -955,6 +1018,10 @@
                 <field name="location_id"/>
                 <field name="project_id"/>
                 <field name="product_id"/>
+                <separator/>
+                <filter name="pending_approval" string="Pending Approval" domain="[('state', 'in', ('submitted', 'manager_approved', 'md_approved'))]"/>
+                <filter name="adjusted" string="Adjusted in Stock &amp; GL" domain="[('state', '=', 'adjusted')]"/>
+                <separator/>
                 <group>
                     <filter string="Location" name="group_by_location_id" context="{'group_by': 'location_id'}"/>
                     <filter string="Project" name="group_by_project_id" context="{'group_by': 'project_id'}"/>
@@ -980,9 +1047,10 @@
             <list string="Emergency PO Frequency by Project &amp; Month" create="false" edit="false" delete="false">
                 <field name="period_month"/>
                 <field name="project_id"/>
-                <field name="emergency_po_count"/>
-                <field name="total_emergency_spend"/>
+                <field name="emergency_po_count" sum="Total"/>
+                <field name="total_emergency_spend" sum="Total"/>
                 <field name="avg_po_value"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -1047,11 +1115,12 @@
                 <field name="project_id"/>
                 <field name="product_id"/>
                 <field name="partner_id"/>
-                <field name="product_qty"/>
+                <field name="product_qty" sum="Total"/>
                 <field name="price_unit"/>
                 <field name="standard_price"/>
                 <field name="price_variance"/>
                 <field name="variance_pct"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -1115,9 +1184,10 @@
         <field name="arch" type="xml">
             <list string="Emergency PO Vendor Concentration &amp; Spend" create="false" edit="false" delete="false">
                 <field name="partner_id"/>
-                <field name="order_count"/>
-                <field name="total_emergency_spend"/>
+                <field name="order_count" sum="Total"/>
+                <field name="total_emergency_spend" sum="Total"/>
                 <field name="avg_order_value"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -1177,8 +1247,9 @@
             <list string="Emergency PO Reasons Analysis" create="false" edit="false" delete="false">
                 <field name="emergency_reason_code"/>
                 <field name="project_id"/>
-                <field name="order_count"/>
-                <field name="total_spend"/>
+                <field name="order_count" sum="Total"/>
+                <field name="total_spend" sum="Total"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -1240,14 +1311,15 @@
             <list string="Emergency PO MD Post-Facto Review Log" create="false" edit="false" delete="false">
                 <field name="date_order"/>
                 <field name="po_id"/>
-                <field name="name"/>
+                <field name="name" optional="hide"/>
                 <field name="partner_id"/>
                 <field name="project_id"/>
-                <field name="amount_total"/>
+                <field name="amount_total" sum="Total"/>
                 <field name="emergency_reason_code"/>
                 <field name="md_post_event_review_state"/>
                 <field name="emergency_approver_id"/>
                 <field name="md_reviewer_id"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>
@@ -1287,6 +1359,10 @@
                 <field name="partner_id"/>
                 <field name="project_id"/>
                 <field name="emergency_approver_id"/>
+                <separator/>
+                <filter name="pending_md" string="Pending MD Review" domain="[('md_post_event_review_state', '=', 'pending')]"/>
+                <filter name="exception_flagged" string="Exceptions Flagged" domain="[('md_post_event_review_state', '=', 'exception_flagged')]"/>
+                <separator/>
                 <group>
                     <filter string="MD Status" name="group_by_md_post_event_review_state" context="{'group_by': 'md_post_event_review_state'}"/>
                     <filter string="Reason" name="group_by_emergency_reason_code" context="{'group_by': 'emergency_reason_code'}"/>
@@ -1314,15 +1390,14 @@
                 <field name="categ_id" optional="show"/>
                 <field name="warehouse_id"/>
                 <field name="location_id"/>
-                <field name="stock_type" widget="badge"
-                       decoration-info="stock_type == 'free_stock'"
-                       decoration-warning="stock_type == 'project_allocated'"/>
+                <field name="stock_type" widget="badge" decoration-info="stock_type == 'free_stock'" decoration-warning="stock_type == 'project_allocated'"/>
                 <field name="project_id"/>
                 <field name="quantity" sum="Total On-Hand"/>
                 <field name="reserved_quantity" sum="Total Reserved" optional="show"/>
                 <field name="available_quantity" sum="Total Available"/>
                 <field name="inventory_value" widget="monetary" options="{'currency_field': 'currency_id'}" sum="Total Valuation"/>
                 <field name="currency_id" column_invisible="1"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
             </list>
         </field>
     </record>

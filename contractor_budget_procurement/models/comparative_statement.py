@@ -193,7 +193,52 @@ class ContractorComparativeStatement(models.Model):
         for vals in vals_list:
             if vals.get('name', _('New CS')) == _('New CS'):
                 vals['name'] = self.env['ir.sequence'].next_by_code('contractor.comparative.statement') or _('New CS')
-        return super().create(vals_list)
+        records = super().create(vals_list)
+        if not self.env.context.get('skip_auto_populate_mr_lines'):
+            Invite = self.env.get('contractor.rfq.vendor.invite')
+            CsLine = self.env['contractor.comparative.statement.line']
+            for cs in records:
+                if cs.line_ids or not cs.requisition_id:
+                    continue
+                invites = Invite.search([
+                    ('requisition_id', '=', cs.requisition_id.id),
+                    ('state', 'in', ('submitted', 'approved')),
+                    ('total_quoted_amount', '>', 0.0),
+                ]) if Invite is not None else self.env['contractor.rfq.vendor.invite']
+                if invites:
+                    for inv in invites:
+                        inv._upsert_lines_to_comparative_statement(cs, attach_to_chatter=False)
+                        inv.write({'comparative_statement_id': cs.id, 'state': 'approved'})
+                elif cs.requisition_id.line_ids:
+                    pref_vid = cs.requisition_id.preferred_vendor_id.id if cs.requisition_id.preferred_vendor_id else False
+                    CsLine.create([
+                        {
+                            'statement_id': cs.id,
+                            'vendor_id': pref_vid,
+                            'product_id': mline.product_id.id,
+                            'description': mline.description or mline.product_id.display_name,
+                            'qty': mline.qty,
+                            'quoted_price': mline.estimated_unit_cost or 0.0,
+                        }
+                        for mline in cs.requisition_id.line_ids
+                    ])
+        return records
+
+    def action_auto_select_lowest_compliant(self):
+        """Resets awards and selects the lowest-priced compliant vendor line per product."""
+        self.ensure_one()
+        self._ensure_state('draft', _("auto-select lowest compliant bids"))
+        eligible = self.line_ids.filtered(lambda l: l.spec_compliant and l.vendor_id and (l.quoted_price or 0.0) > 0.0)
+        if not eligible:
+            raise UserError(_("No spec-compliant vendor lines with positive quoted prices exist to select."))
+        self.line_ids.write({'is_selected': False})
+        by_product = {}
+        for line in eligible:
+            by_product.setdefault(line.product_id.id, []).append(line)
+        for lines in by_product.values():
+            best = min(lines, key=lambda l: (l.quoted_price or 0.0, l.delivery_days or 999999, l.id))
+            best.is_selected = True
+        return True
 
     def action_submit(self):
         """Hard-Stop validations for 3-Vendor Rule, Sole-Source, Non-Lowest Award, and Budget Availability."""
@@ -201,10 +246,14 @@ class ContractorComparativeStatement(models.Model):
         self._ensure_state('draft', _("submit comparative statement"))
         if not self.line_ids:
             raise UserError(_("Please populate vendor quote lines before submitting the Comparative Statement."))
+        if any(not l.vendor_id for l in self.line_ids):
+            raise UserError(_("Please specify a Supplier / Vendor on all comparative statement lines before submitting."))
 
         selected_lines = self.line_ids.filtered(lambda l: l.is_selected)
         if not selected_lines:
             raise UserError(_("Governance Hard-Stop:\nYou must select at least one vendor line for award ('Award / Selected Vendor')."))
+        if any(not l.vendor_id or (l.quoted_price or 0.0) <= 0.0 for l in selected_lines):
+            raise UserError(_("Every awarded vendor line must have a Vendor and a positive Quoted Unit Price."))
 
         company = self.company_id or self.env.company
         three_vendor_threshold = company.rfq_three_vendor_threshold or 10000.0
@@ -277,21 +326,19 @@ class ContractorComparativeStatement(models.Model):
         else:
             target_group = 'contractor_core.group_contractor_manager'
             route_label = 'Manager'
-        group_rec = self.env.ref(target_group, raise_if_not_found=False)
-        if group_rec:
-            for user in (group_rec.all_user_ids | group_rec.user_ids).filtered(lambda u: u.active):
-                self.env['mail.activity'].create({
-                    'activity_type_id': self.env.ref('mail.mail_activity_data_todo').id,
-                    'res_model_id': self.env['ir.model']._get_id('contractor.comparative.statement'),
-                    'res_id': self.id,
-                    'user_id': user.id,
-                    'summary': f"Approve Bid Award: CS {self.name} for {self.project_id.name}",
-                    'note': _("Bid award of %s %.2f (%d vendors evaluated). Approver routing: %s.") % (
-                        self.currency_id.symbol or '', self.selected_quote_amount, self.vendor_count,
-                        route_label
-                    ),
-                    'date_deadline': fields.Date.context_today(self),
-                })
+        for user in self.env['res.users']._get_contractor_group_users(target_group, company=self.company_id):
+            self.env['mail.activity'].create({
+                'activity_type_id': self.env.ref('mail.mail_activity_data_todo').id,
+                'res_model_id': self.env['ir.model']._get_id('contractor.comparative.statement'),
+                'res_id': self.id,
+                'user_id': user.id,
+                'summary': f"Approve Bid Award: CS {self.name} for {self.project_id.name}",
+                'note': _("Bid award of %s %.2f (%d vendors evaluated). Approver routing: %s.") % (
+                    self.currency_id.symbol or '', self.selected_quote_amount, self.vendor_count,
+                    route_label
+                ),
+                'date_deadline': fields.Date.context_today(self),
+            })
 
         self.message_post(
             body=Markup(_("<strong>Comparative Statement Submitted:</strong> Award value: %s %.2f | Vendors: %d | Approval Tier: %s.")) % (
@@ -329,6 +376,7 @@ class ContractorComparativeStatement(models.Model):
             'approver_id': self.env.user.id,
             'approval_date': fields.Datetime.now(),
         })
+        self.env['res.users']._complete_contractor_todo_activities(self, feedback=_("PM approved Comparative Statement."))
         self.message_post(
             body=Markup(_("<strong>Project Manager Approved:</strong> Authorized by %s.")) % self.env.user.name,
             message_type='notification',
@@ -359,6 +407,7 @@ class ContractorComparativeStatement(models.Model):
             'approver_id': self.env.user.id,
             'approval_date': fields.Datetime.now(),
         })
+        self.env['res.users']._complete_contractor_todo_activities(self, feedback=_("Manager approved Comparative Statement."))
 
         self.message_post(
             body=Markup(_("<strong>Comparative Evaluation Approved:</strong> Authorized by %s.")) % self.env.user.name,
@@ -379,6 +428,7 @@ class ContractorComparativeStatement(models.Model):
             'approver_id': self.env.user.id,
             'approval_date': fields.Datetime.now(),
         })
+        self.env['res.users']._complete_contractor_todo_activities(self, feedback=_("MD approved Comparative Statement."))
 
         self.message_post(
             body=Markup(_("<strong>Executive Clearance Granted:</strong> Authorized by Managing Director %s.")) % self.env.user.name,
@@ -512,7 +562,7 @@ class ContractorComparativeStatementLine(models.Model):
     vendor_id = fields.Many2one(
         'res.partner',
         string='Supplier / Vendor',
-        required=True,
+        required=False,
     )
     product_id = fields.Many2one(
         'product.product',
@@ -536,7 +586,8 @@ class ContractorComparativeStatementLine(models.Model):
     quoted_price = fields.Monetary(
         string='Quoted Unit Price',
         currency_field='currency_id',
-        required=True,
+        required=False,
+        default=0.0,
     )
     currency_id = fields.Many2one(
         'res.currency',

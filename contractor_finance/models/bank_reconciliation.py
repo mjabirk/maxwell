@@ -329,9 +329,8 @@ class ContractorBankReconciliation(models.Model):
             ])
 
             if stagnant_lines:
-                group_mgr = self.env.ref('contractor_core.group_contractor_manager', raise_if_not_found=False)
-                if group_mgr:
-                    managers = (group_mgr.all_user_ids | group_mgr.user_ids).filtered(lambda u: u.active)
+                managers = self.env['res.users']._get_contractor_group_users('contractor_core.group_contractor_manager', company=comp)
+                if managers:
                     act_type_id = self.env.ref('mail.mail_activity_data_todo').id
                     model_id = self.env['ir.model']._get_id('contractor.bank.reconciliation')
                     for rec in stagnant_lines.mapped('reconciliation_id'):

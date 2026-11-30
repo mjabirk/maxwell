@@ -11,6 +11,7 @@
     'depends': [
         'hr_payroll',
         'hr_holidays',
+        'contractor_hrms',
     ],
     'data': [
         'security/ir.access.csv',
@@ -30,6 +31,7 @@
         'report/timeoff_report_reg.xml',
         'report/salary_certificate.xml',
         'data/wps_report_data.xml',
+        'views/contractor_wps_menus.xml',
     ],
     'images': ['static/description/background.png'],
     'auto_install': False,

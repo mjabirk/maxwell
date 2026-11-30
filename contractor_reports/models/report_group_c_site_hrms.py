@@ -8,6 +8,7 @@ from odoo.tools import SQL
 # -------------------------------------------------------------------------
 class ContractorReportDPRCompliance(models.Model):
     _name = 'contractor.report.dpr.compliance'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'Daily Progress Report Compliance & Submission Timeliness'
     _auto = False
     _order = 'report_date desc, id desc'
@@ -26,6 +27,7 @@ class ContractorReportDPRCompliance(models.Model):
     ], string='Status', readonly=True)
     is_late = fields.Boolean(string='Submitted After 48h Cutoff', readonly=True)
     late_amendment_approved = fields.Boolean(string='Late Amendment PM Authorized', readonly=True)
+    entry_count = fields.Integer(string='DPR Count', readonly=True)
     company_id = fields.Many2one('res.company', string='Company', readonly=True)
 
     @property
@@ -46,6 +48,7 @@ class ContractorReportDPRCompliance(models.Model):
                     ELSE FALSE
                 END AS is_late,
                 d.late_amendment_approved AS late_amendment_approved,
+                1 AS entry_count,
                 d.company_id AS company_id
             FROM contractor_daily_progress_report d
             LEFT JOIN res_company rc ON rc.id = d.company_id
@@ -57,6 +60,7 @@ class ContractorReportDPRCompliance(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportSiteAttendanceCost(models.Model):
     _name = 'contractor.report.site.attendance.cost'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'Site Attendance & Workforce Cost Breakdown by Trade & Category'
     _auto = False
     _order = 'attendance_date desc, id desc'
@@ -117,6 +121,7 @@ class ContractorReportSiteAttendanceCost(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportMaterialVariance(models.Model):
     _name = 'contractor.report.material.variance'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'Daily Site Material Consumption Variance vs Standard'
     _auto = False
     _order = 'consumption_date desc, id desc'
@@ -172,6 +177,7 @@ class ContractorReportMaterialVariance(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportSiteIssues(models.Model):
     _name = 'contractor.report.site.issues'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'Site Incident, Delay & Safety Obstruction Log'
     _auto = False
     _order = 'issue_date desc, id desc'
@@ -230,6 +236,7 @@ class ContractorReportSiteIssues(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportDailyCostReconciliation(models.Model):
     _name = 'contractor.report.daily.cost.reconciliation'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'Daily Cost Posting Reconciliation (Labour, Material, Subcon)'
     _auto = False
     _order = 'cost_date desc, id desc'
@@ -278,6 +285,7 @@ class ContractorReportDailyCostReconciliation(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportLateAmendedEntries(models.Model):
     _name = 'contractor.report.late.amended.entries'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = '48-Hour Locked Entries Late Amendment Register'
     _auto = False
     _order = 'amendment_date desc, id desc'
@@ -290,6 +298,7 @@ class ContractorReportLateAmendedEntries(models.Model):
     late_amendment_reason = fields.Text(string='PM Justification Reason', readonly=True)
     late_amendment_approver_id = fields.Many2one('res.users', string='Authorized PM', readonly=True)
     amendment_date = fields.Datetime(string='Authorization Timestamp', readonly=True)
+    entry_count = fields.Integer(string='Amended Entries', readonly=True)
     company_id = fields.Many2one('res.company', string='Company', readonly=True)
 
     @property
@@ -305,6 +314,7 @@ class ContractorReportLateAmendedEntries(models.Model):
                 d.late_amendment_reason AS late_amendment_reason,
                 d.late_amendment_approver_id AS late_amendment_approver_id,
                 d.late_amendment_approval_date AS amendment_date,
+                1 AS entry_count,
                 d.company_id AS company_id
             FROM contractor_daily_progress_report d
             WHERE d.late_amendment_approved = TRUE
@@ -321,6 +331,7 @@ class ContractorReportLateAmendedEntries(models.Model):
                 a.late_amendment_reason AS late_amendment_reason,
                 a.late_amendment_approver_id AS late_amendment_approver_id,
                 a.late_amendment_approval_date AS amendment_date,
+                1 AS entry_count,
                 a.company_id AS company_id
             FROM contractor_site_attendance a
             WHERE a.late_amendment_approved = TRUE
@@ -337,6 +348,7 @@ class ContractorReportLateAmendedEntries(models.Model):
                 c.late_amendment_reason AS late_amendment_reason,
                 c.late_amendment_approver_id AS late_amendment_approver_id,
                 c.late_amendment_approval_date AS amendment_date,
+                1 AS entry_count,
                 c.company_id AS company_id
             FROM contractor_site_consumption c
             WHERE c.late_amendment_approved = TRUE
@@ -353,6 +365,7 @@ class ContractorReportLateAmendedEntries(models.Model):
                 w.late_amendment_reason AS late_amendment_reason,
                 w.late_amendment_approver_id AS late_amendment_approver_id,
                 w.late_amendment_approval_date AS amendment_date,
+                1 AS entry_count,
                 w.company_id AS company_id
             FROM contractor_site_work_log w
             WHERE w.late_amendment_approved = TRUE
@@ -364,6 +377,7 @@ class ContractorReportLateAmendedEntries(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportScheduleVsActual(models.Model):
     _name = 'contractor.report.schedule.vs.actual'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'Next-Day Site Schedule vs Actual Attendance'
     _auto = False
     _order = 'schedule_date desc, id desc'
@@ -412,6 +426,7 @@ class ContractorReportScheduleVsActual(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportEmployeeRateHistory(models.Model):
     _name = 'contractor.report.employee.rate.history'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'Employee Wage & Billing Rate History Audit'
     _auto = False
     _order = 'effective_date desc, id desc'
@@ -474,6 +489,7 @@ class ContractorReportEmployeeRateHistory(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportDailyLabourByProject(models.Model):
     _name = 'contractor.report.daily.labour.by.project'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'Daily Labour Deployment & Cost by Project'
     _auto = False
     _order = 'attendance_date desc, total_labour_cost desc'
@@ -521,6 +537,7 @@ class ContractorReportDailyLabourByProject(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportOvertimeAnalysis(models.Model):
     _name = 'contractor.report.overtime.analysis'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'Overtime Hours & Premium Cost Analysis by Project & Trade'
     _auto = False
     _order = 'attendance_date desc, ot_cost desc'
@@ -567,6 +584,7 @@ class ContractorReportOvertimeAnalysis(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportToolRegister(models.Model):
     _name = 'contractor.report.tool.register'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'Tool Custody & Physical Location Register'
     _auto = False
     _order = 'tool_code desc, id desc'
@@ -628,6 +646,7 @@ class ContractorReportToolRegister(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportUnreturnedTools(models.Model):
     _name = 'contractor.report.unreturned.tools'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'Unreturned & Damaged Tools by Operative / Project'
     _auto = False
     _order = 'purchase_value desc, id desc'
@@ -680,6 +699,7 @@ class ContractorReportUnreturnedTools(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportAgencyReconciliation(models.Model):
     _name = 'contractor.report.agency.reconciliation'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'Manpower Supply Agency Reconciliation & Hours Variance Audit'
     _auto = False
     _order = 'date_end desc, id desc'
@@ -798,6 +818,7 @@ class ContractorReportPayrollSummary(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportLeaveUtilization(models.Model):
     _name = 'contractor.report.leave.utilization'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'Annual Leave Utilization vs Project Blackout Periods'
     _auto = False
     _order = 'date_from desc, id desc'
@@ -842,6 +863,7 @@ class ContractorReportLeaveUtilization(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportLeaveSalaryPayout(models.Model):
     _name = 'contractor.report.leave.salary.payout'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'Leave Salary Advance & Entitlement Payout Register'
     _auto = False
     _order = 'create_date desc, id desc'
@@ -897,6 +919,7 @@ class ContractorReportLeaveSalaryPayout(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportTicketAllowanceDue(models.Model):
     _name = 'contractor.report.ticket.allowance.due'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'Annual Air Ticket Allowance Schedule & Due Dates'
     _auto = False
     _order = 'request_date desc, id desc'
@@ -946,6 +969,7 @@ class ContractorReportTicketAllowanceDue(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportEOSBLiability(models.Model):
     _name = 'contractor.report.eosb.liability'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'End-of-Service Gratuity (EOSB) Actuarial Liability by Employee'
     _auto = False
     _order = 'accrued_eosb_liability desc, id desc'
@@ -998,6 +1022,7 @@ class ContractorReportEOSBLiability(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportFinalSettlement(models.Model):
     _name = 'contractor.report.final.settlement'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'Employee Exit & Final Settlement Clearance Register'
     _auto = False
     _order = 'last_working_day desc, id desc'
@@ -1060,6 +1085,7 @@ class ContractorReportFinalSettlement(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportLabourBudgetVariance(models.Model):
     _name = 'contractor.report.labour.budget.variance'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'Site Labour Budget vs Actual Cost Variance'
     _auto = False
     _order = 'variance_pct desc, id desc'
@@ -1110,6 +1136,7 @@ class ContractorReportLabourBudgetVariance(models.Model):
 # -------------------------------------------------------------------------
 class ContractorReportEmployeeAdvances(models.Model):
     _name = 'contractor.report.employee.advances'
+    _inherit = ['contractor.report.drilldown.mixin']
     _description = 'Employee Advances & Personal Loans Recovery Tracker'
     _auto = False
     _order = 'outstanding_balance desc, request_date desc, id desc'

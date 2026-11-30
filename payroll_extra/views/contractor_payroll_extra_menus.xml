@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Imply Benefit Manager approval right on Contractor Manager -->
+    <record id="contractor_core.group_contractor_manager" model="res.groups">
+        <field name="implied_ids" eval="[(4, ref('payroll_extra.group_benefit_manager'))]"/>
+    </record>
+
+    <!-- Expose Overtime & Bonus menus under Contractor ERP -> HR, Payroll & Workforce -->
+    <menuitem id="menu_contractor_overtime_bonus"
+              name="Overtime &amp; Bonus"
+              parent="contractor_hrms.menu_contractor_hrms_root"
+              action="payroll_extra.action_overtime_bonus"
+              sequence="110"
+              groups="contractor_core.group_contractor_hr_officer,contractor_core.group_contractor_project_manager,contractor_core.group_contractor_senior_accountant,contractor_core.group_contractor_manager,base.group_system"/>
+
+    <menuitem id="menu_contractor_overtime_bonus_types"
+              name="Overtime &amp; Bonus Types"
+              parent="contractor_hrms.menu_contractor_hrms_root"
+              action="payroll_extra.action_overtime_type_bonus"
+              sequence="112"
+              groups="contractor_core.group_contractor_hr_officer,contractor_core.group_contractor_manager,payroll_extra.group_benefit_manager,base.group_system"/>
+</odoo>
