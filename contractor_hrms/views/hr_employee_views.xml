@@ -1,6 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
 
+    <!-- Align Time Off stat button groups with allocations_count (hr.group_hr_user) -->
+    <record id="view_employee_form_leave_inherit_contractor_groups" model="ir.ui.view">
+        <field name="name">hr.employee.leave.form.inherit.contractor.groups</field>
+        <field name="model">hr.employee</field>
+        <field name="inherit_id" ref="hr_holidays.view_employee_form_leave_inherit"/>
+        <field name="priority">25</field>
+        <field name="arch" type="xml">
+            <xpath expr="//button[@name='action_time_off_dashboard']" position="attributes">
+                <attribute name="groups">hr.group_hr_user</attribute>
+            </xpath>
+        </field>
+    </record>
+
     <!-- Inherit Employee Form for Contractor Workforce Governance -->
     <record id="view_employee_form_contractor_hrms" model="ir.ui.view">
         <field name="name">hr.employee.form.contractor.hrms</field>
