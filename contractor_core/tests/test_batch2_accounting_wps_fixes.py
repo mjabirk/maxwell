@@ -734,3 +734,55 @@ class TestBatch2AccountingWpsFixes(TransactionCase):
         self.env.flush_all()
         rep = self.env['contractor.report.project.profitability'].search([('project_id', '=', so.project_id.id)], limit=1)
         self.assertAlmostEqual(rep.billed_amount, 4000.0, places=2)
+
+    def test_wps_net_salary_no_double_count_with_basic_work_entry(self):
+        """Worked days belonging to BASIC category must not cause NET = 2*BASIC + ALW - DED."""
+        emp = self.env['hr.employee'].create({
+            'name': 'WPS Net Regression Emp',
+            'company_id': self.company.id,
+        })
+        version = emp.version_id or emp.current_version_id or self.env['hr.version'].create({'employee_id': emp.id, 'wage': 2500.0})
+        version.write({
+            'wage': 2500.0,
+            'accommodation_allowance': 2000.0,
+            'food_allowance': 500.0,
+        })
+        struct_type = self.env['hr.payroll.structure.type'].search([], limit=1) or self.env['hr.payroll.structure.type'].create({'name': 'WPS Net Test Type'})
+        struct = self.env['hr.payroll.structure'].create({
+            'name': 'WPS Net Regression Struct',
+            'type_id': struct_type.id,
+            'country_id': False,
+            'use_odoo20_salary_rules': True,
+        })
+        cat_basic = self.env.ref('hr_payroll.BASIC')
+        wet = self.env['hr.work.entry.type'].search([('code', '=', '002.00')], limit=1) or self.env['hr.work.entry.type'].create({
+            'name': 'Work Net Test',
+            'code': '002.00',
+            'category_ids': [Command.set([cat_basic.id])],
+        })
+        if cat_basic not in wet.category_ids:
+            wet.category_ids = [Command.link(cat_basic.id)]
+
+        d_start = fields.Date.from_string('2026-11-01')
+        d_end = fields.Date.from_string('2026-11-30')
+        slip = self.env['hr.payslip'].create({
+            'name': 'WPS Net Regression Slip',
+            'employee_id': emp.id,
+            'version_id': version.id,
+            'struct_id': struct.id,
+            'company_id': self.company.id,
+            'date_from': d_start,
+            'date_to': d_end,
+            'worked_days_line_ids': [(0, 0, {
+                'name': 'Work',
+                'code': wet.code,
+                'work_entry_type_id': wet.id,
+                'version_id': version.id,
+                'number_of_days': 30.0,
+                'number_of_hours': 240.0,
+                'amount': 2500.0,
+            })],
+        })
+        slip.compute_sheet()
+        self.assertAlmostEqual(slip.basic_wage, 2500.0, places=2)
+        self.assertAlmostEqual(slip.net_wage, 5000.0, places=2)

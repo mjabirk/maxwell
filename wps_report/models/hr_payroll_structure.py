@@ -157,6 +157,8 @@ result_name = 'Contract Total'"""
             amount_python_compute="""contract = localdict.get('contract') or version
 tot_days = localdict.get('tot_days', 30)
 proration_factor = localdict.get('proration_factor', 1.0)
+# Clear worked_days pre-seed in categories['BASIC'] so Basic Salary is not double-counted
+categories['BASIC'] = 0
 result = round((tot_days) and contract.wage * proration_factor or 0)"""
         ))
 
