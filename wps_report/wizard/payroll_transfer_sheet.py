@@ -46,6 +46,129 @@ class SalaryTransferSheet(models.TransientModel):
         readonly=True
     )
 
+    @api.model
+    def _get_line_category_codes(self, line):
+        """Return all salary rule category codes attached to a payslip line or its rule."""
+        codes = set()
+        for rec in (line, getattr(line, 'salary_rule_id', False)):
+            if not rec:
+                continue
+            if 'category_ids' in rec._fields:
+                codes.update(c.code for c in rec.category_ids if c.code)
+            if 'category_id' in rec._fields and rec.category_id and rec.category_id.code:
+                codes.add(rec.category_id.code)
+        return codes
+
+    @api.model
+    def _format_wps_amount(self, value):
+        """Format whole amounts as integers and fractional amounts with 2 decimals."""
+        val = round(float(value or 0.0), 2)
+        if abs(val) < 0.005:
+            return '0'
+        if val == int(val):
+            return str(int(val))
+        return f'{val:.2f}'
+
+    @api.model
+    def _compute_wps_slip_values(self, payslip):
+        """Compute authoritative WPS columns and reconcile Net == Basic + Extra - Deductions."""
+        paid_work_codes = {
+            'WORK100', '002.00', '002.08', 'PAIDLEAVE106', 'LEAVE110',
+            'Business', 'Leave_Reimbursement', 'Sick_Leave', 'Termination', 'Resignation',
+        }
+        overtime_work_codes = {'OT', '040.00', 'OVERTIME_PH', 'OVTWD', 'OVTWDN', 'OVTOD'}
+        allowance_codes = {
+            'ALW', 'ACCO', 'FOOD', 'OT', 'BONUS', 'INC', 'TRANS', 'OTHER',
+            'AIRTKT', 'EOS', 'ELP', 'LP', 'COMM',
+        }
+        deduction_codes = {'DED', 'LOAN'}
+
+        overtime_hours = 0.0
+        total_working_days = 0.0
+        for worked_days_line in payslip.worked_days_line_ids:
+            if worked_days_line.code in paid_work_codes:
+                total_working_days += worked_days_line.number_of_days
+            elif worked_days_line.code in overtime_work_codes:
+                overtime_hours += worked_days_line.number_of_hours
+
+        basic = 0.0
+        allowance = 0.0
+        deduction = 0.0
+        has_net_line = False
+        net_line_total = 0.0
+        housing_allowance = 0.0
+        food_allowance = 0.0
+        transportation_allowance = 0.0
+        overtime_allowance = 0.0
+
+        for line in payslip.line_ids:
+            line_code = line.code or (line.salary_rule_id.code if line.salary_rule_id else '')
+            cat_codes = self._get_line_category_codes(line)
+            if line_code == 'NET' or 'NET' in cat_codes:
+                has_net_line = True
+                net_line_total += line.total
+            elif line_code == 'BASIC' or 'BASIC' in cat_codes:
+                basic += line.total
+            elif 'ALW' in cat_codes or line_code in allowance_codes:
+                if line.total >= 0:
+                    allowance += line.total
+                else:
+                    deduction += abs(line.total)
+            elif 'DED' in cat_codes or line_code in deduction_codes:
+                deduction += abs(line.total)
+
+            if line_code == 'ACCO':
+                housing_allowance += line.total
+            elif line_code == 'FOOD':
+                food_allowance += line.total
+            elif line_code == 'TRANS':
+                transportation_allowance += line.total
+            elif line_code == 'OT':
+                overtime_allowance += line.total
+
+        if has_net_line:
+            net_salary = net_line_total
+        elif payslip.net_wage:
+            net_salary = payslip.net_wage
+        else:
+            net_salary = basic + allowance - deduction
+        net_salary = round(float(net_salary or 0.0), 2)
+
+        contract_wage = round(float((payslip.version_id.wage if payslip.version_id else 0.0) or basic), 2)
+        basic_diff = round(basic - contract_wage, 2)
+
+        reason_code = '04' if deduction > 0 else ''
+        if basic_diff < 0:
+            reason_code = '01'
+            deduction = round(deduction - basic_diff, 2)
+        elif basic_diff > 0:
+            allowance = round(allowance + basic_diff, 2)
+
+        allowance = round(allowance, 2)
+        deduction = round(deduction, 2)
+
+        residual = round(net_salary - round(contract_wage + allowance - deduction, 2), 2)
+        if residual > 0:
+            allowance = round(allowance + residual, 2)
+        elif residual < 0:
+            deduction = round(deduction - residual, 2)
+            if not reason_code:
+                reason_code = '04'
+
+        return {
+            'total_working_days': total_working_days,
+            'overtime_hours': overtime_hours,
+            'net_salary': net_salary,
+            'contract_wage': contract_wage,
+            'allowance': allowance,
+            'deduction': deduction,
+            'housing_allowance': round(housing_allowance, 2),
+            'food_allowance': round(food_allowance, 2),
+            'transportation_allowance': round(transportation_allowance, 2),
+            'overtime_allowance': round(overtime_allowance, 2),
+            'reason_code': reason_code,
+        }
+
     def _generate_sif_for_group(self, sponsor, sponsor_bank_ac, slips, bank_format, skipped_employees=None):
         """
         Helper method to generate the SIF file content for a single group of payslips.
@@ -117,12 +240,8 @@ class SalaryTransferSheet(models.TransientModel):
         rows.append(data_cols)
 
         # 4. Loop through Slips and Generate Data Rows
-        allowance_codes = {
-            'ALW', 'ACCO', 'FOOD', 'OT', 'BONUS', 'INC', 'TRANS', 'OTHER', 'AIRTKT', 'EOS', 'ELP', 'LP'
-        }
-        deduction_codes = {'DED', 'LOAN'}
         total_rec = 0
-        total_amount = 0
+        total_amount = 0.0
         for payslip in slips:
             emp = payslip.employee_id
             emp_bank = emp.primary_bank_account_id
@@ -141,55 +260,8 @@ class SalaryTransferSheet(models.TransientModel):
 
             total_rec += 1
 
-            overtime_hours = 0.0
-            total_working_days = 0.0
-            for worked_days_line in payslip.worked_days_line_ids:
-                if worked_days_line.code in (
-                        'WORK100', 'Business', 'Leave_Reimbursement', 'Sick_Leave', 'Termination', 'Resignation'):
-                    total_working_days += worked_days_line.number_of_days
-                elif worked_days_line.code == 'OT':
-                    overtime_hours += worked_days_line.number_of_hours
-
-            basic = 0.0
-            allowance = 0.0
-            deduction = 0.0
-            Housing_Allowance = 0.0
-            Food_Allowance = 0.0
-            Transportation_Allowance = 0.0
-            Overtime_Allowance = 0.0
-            Reason_Code = ''
-
-            for line in payslip.line_ids:
-                cat_codes = {c.code for c in getattr(line, 'category_ids', self.env['hr.salary.rule.category']) if c.code}
-                if line.code == 'BASIC':
-                    basic += line.total
-                elif 'ALW' in cat_codes or line.code in allowance_codes:
-                    allowance += line.total
-                elif 'DED' in cat_codes or line.code in deduction_codes:
-                    deduction += line.total
-
-                if line.code == 'ACCO':
-                    Housing_Allowance += line.total
-                elif line.code == 'FOOD':
-                    Food_Allowance += line.total
-                elif line.code == 'TRANS':
-                    Transportation_Allowance += line.total
-                elif line.code == 'OT':
-                    Overtime_Allowance += line.total
-
-            net_salary = basic + allowance - deduction
-            total_amount += round(net_salary)
-
-            contract_wage = (payslip.version_id.wage if payslip.version_id else 0.0) or basic
-            basic_diff = basic - contract_wage
-
-            if deduction:
-                Reason_Code = '04'
-            if basic_diff < 0:
-                Reason_Code = '01'
-                deduction -= basic_diff
-            else:
-                allowance += basic_diff
+            vals = self._compute_wps_slip_values(payslip)
+            total_amount = round(total_amount + vals['net_salary'], 2)
 
             emp_id = emp.identification_id.strip()
             emp_qid = emp_id if len(emp_id) == 11 else ''
@@ -206,23 +278,23 @@ class SalaryTransferSheet(models.TransientModel):
                 emp_bank_bic,
                 emp_bank_acc,
                 'M',
-                int(total_working_days),
-                round(net_salary),
-                round(contract_wage),
-                round(overtime_hours, 2) if overtime_hours else 0,
-                round(allowance),
-                round(deduction),
+                int(round(vals['total_working_days'])),
+                self._format_wps_amount(vals['net_salary']),
+                self._format_wps_amount(vals['contract_wage']),
+                round(vals['overtime_hours'], 2) if vals['overtime_hours'] else 0,
+                self._format_wps_amount(vals['allowance']),
+                self._format_wps_amount(vals['deduction']),
                 'Normal Payment' if bank_format == 'hsb' else '',
                 (payslip.note or '').replace(',', ';')
             ]
 
             if bank_format in ('hsb', 'cbq'):
                 data_line_items.extend([
-                    round(Housing_Allowance, 2),
-                    round(Food_Allowance, 2),
-                    round(Transportation_Allowance, 2),
-                    round(Overtime_Allowance, 2),
-                    Reason_Code,
+                    self._format_wps_amount(vals['housing_allowance']),
+                    self._format_wps_amount(vals['food_allowance']),
+                    self._format_wps_amount(vals['transportation_allowance']),
+                    self._format_wps_amount(vals['overtime_allowance']),
+                    vals['reason_code'],
                     '',
                     ''
                 ])
@@ -240,7 +312,7 @@ class SalaryTransferSheet(models.TransientModel):
         writer.writerows(rows)
         data = buf.getvalue()
         data = data.replace('__Total_Records__', str(total_rec))
-        data = data.replace('__Total_Transfer__', str(total_amount))
+        data = data.replace('__Total_Transfer__', self._format_wps_amount(total_amount))
 
         file_name = f'SIF_{payer_eid}_{bank_bic}_{file_creation_date}_{file_creation_time}.csv'
 
