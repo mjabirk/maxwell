@@ -111,6 +111,13 @@ class IrActionsReport(models.Model):
 
     @api.model
     def _bind_maxwell_optional_paperformats(self):
+        for xmlid in (
+            'maxwell_custom.purchase_order_form_maxwell_inherit',
+            'maxwell_custom.view_move_form_maxwell_inherit',
+        ):
+            legacy_view = self.env.ref(xmlid, raise_if_not_found=False)
+            if legacy_view:
+                legacy_view.unlink()
         paperformat = self.env.ref('maxwell_custom.paperformat_maxwell', raise_if_not_found=False)
         if not paperformat:
             return

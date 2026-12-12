@@ -168,19 +168,11 @@
                                     <span t-field="line.name"/>
                                 </td>
                                 <td style="border-top: 0 none !important; border-bottom: 0 none !important; border-left: 1px solid #000000 !important; border-right: 1px solid #000000 !important; padding: 2px 4px; text-align: center; vertical-align: top;">
-                                    <t t-if="doc_type == 'purchase'">
-                                        <span t-if="line.uom_id" t-out="line.uom_id.name"/>
-                                    </t>
-                                    <t t-else="">
-                                        <span t-if="line.product_uom_id" t-out="line.product_uom_id.name"/>
-                                    </t>
+                                    <span t-if="line.product_uom_id" t-out="line.product_uom_id.name"/>
                                 </td>
                                 <td style="border-top: 0 none !important; border-bottom: 0 none !important; border-left: 1px solid #000000 !important; border-right: 1px solid #000000 !important; padding: 2px 6px; text-align: center; vertical-align: top;">
                                     <t t-if="doc_type == 'sale'">
                                         <span t-out="line.product_uom_qty" t-options='{"widget": "float", "precision": 2}'/>
-                                    </t>
-                                    <t t-elif="doc_type == 'purchase'">
-                                        <span t-out="line.product_qty" t-options='{"widget": "float", "precision": 2}'/>
                                     </t>
                                     <t t-else="">
                                         <span t-out="line.quantity" t-options='{"widget": "float", "precision": 2}'/>
@@ -275,7 +267,7 @@
                                 <div style="margin-bottom: 8px;">Signature:</div>
                                 <div>
                                     <span style="display: inline-block; width: 105px;">Designation</span>
-                                    <span>: <span t-out="doc_obj.prepared_by_designation or 'Accountant'"/></span>
+                                    <span>: <span t-out="prepared_by_designation_val or 'Accountant'"/></span>
                                 </div>
                                 <div style="height: 68px;">&#160;</div>
                                 <div>
@@ -344,8 +336,9 @@
         <t t-set="lpo_ref_val" t-value="o.lpo_reference or o.ref or ''"/>
         <t t-set="lpo_received_val" t-value="o.lpo_received_date.strftime('%d/%m/%Y') if o.lpo_received_date else ''"/>
         <t t-set="payment_terms_val" t-value="o.invoice_payment_term_id.name if o.invoice_payment_term_id else ''"/>
-        <t t-set="maxwell_cust_val" t-value="o.maxwell_customer_id or o.partner_id.ref or ''"/>
-        <t t-set="quote_ref_val" t-value="o.quote_reference_no or o.invoice_origin or ''"/>
+        <t t-set="maxwell_cust_val" t-value="(o.partner_id.ref or o.partner_id.commercial_partner_id.ref or '') if o.partner_id else ''"/>
+        <t t-set="quote_ref_val" t-value="o._get_maxwell_quote_reference()"/>
+        <t t-set="prepared_by_designation_val" t-value="'Accountant'"/>
         <t t-set="work_completed_val" t-value="o.work_completed_date.strftime('%d/%m/%Y') if o.work_completed_date else ''"/>
         <t t-set="payment_due_val" t-value="o.invoice_date_due.strftime('%d/%m/%Y') if o.invoice_date_due else ''"/>
         <t t-set="report_lines" t-value="o.invoice_line_ids.filtered(lambda l: l.display_type in (False, 'product', 'line_section', 'line_subsection', 'line_note'))"/>
@@ -383,6 +376,7 @@
         <t t-set="payment_terms_val" t-value="doc.payment_term_id.name if doc.payment_term_id else ''"/>
         <t t-set="maxwell_cust_val" t-value="doc.maxwell_customer_id or doc.partner_id.ref or ''"/>
         <t t-set="quote_ref_val" t-value="doc.quote_reference_no or doc.name or ''"/>
+        <t t-set="prepared_by_designation_val" t-value="doc.prepared_by_designation or 'Accountant'"/>
         <t t-set="work_completed_val" t-value="doc.work_completed_date.strftime('%d/%m/%Y') if doc.work_completed_date else (doc.commitment_date.strftime('%d/%m/%Y') if doc.commitment_date else '')"/>
         <t t-set="payment_due_val" t-value="doc.payment_due_date.strftime('%d/%m/%Y') if doc.payment_due_date else (doc.validity_date.strftime('%d/%m/%Y') if doc.validity_date else '')"/>
         <t t-set="report_lines" t-value="doc._get_order_lines_to_report()"/>
@@ -407,26 +401,298 @@
     <!-- ====================================================================== -->
     <template id="report_purchaseorder_document_maxwell">
         <t t-set="o" t-value="o.with_context(lang=o.partner_id.lang)"/>
-        <t t-set="doc_obj" t-value="o"/>
-        <t t-set="doc_type" t-value="'purchase'"/>
-        <t t-set="is_rfq" t-value="is_rfq_report or o.state in ('draft', 'sent', 'to approve')"/>
-        <t t-set="partner_box_label" t-value="'Vendor:'"/>
-        <t t-set="show_bank_details" t-value="False"/>
+        <t t-set="company" t-value="(o.company_id or res_company) or env.company"/>
+        <t t-set="company" t-value="company.with_context(lang=o.env.context.get('lang') or env.context.get('lang'))"/>
+        <t t-set="is_rfq" t-value="bool(is_rfq_report)"/>
         <t t-set="doc_title" t-value="'REQUEST FOR QUOTATION' if is_rfq else 'PURCHASE ORDER'"/>
-        <t t-set="doc_number_label" t-value="'RFQ Number' if is_rfq else 'PO Number'"/>
-        <t t-set="doc_number_val" t-value="o.name or ''"/>
-        <t t-set="doc_date_label" t-value="'RFQ Date' if is_rfq else 'PO Date'"/>
-        <t t-set="doc_date_val" t-value="(o.date_approve or o.date_order).strftime('%d/%m/%Y') if (o.date_approve or o.date_order) else ''"/>
-        <t t-set="supplier_vendor_val" t-value="o.supplier_vendor_id or o.partner_id.ref or ''"/>
-        <t t-set="lpo_ref_val" t-value="o.lpo_reference or o.name or ''"/>
-        <t t-set="lpo_received_val" t-value="o.lpo_received_date.strftime('%d/%m/%Y') if o.lpo_received_date else ''"/>
+        <t t-set="po_no_label" t-value="'RFQ No:' if is_rfq else 'PO No:'"/>
+        <t t-set="po_date_label" t-value="'RFQ Date:' if is_rfq else 'PO Date:'"/>
+        <t t-set="po_date_val" t-value="(o.date_approve or o.date_order).strftime('%d/%m/%Y') if (o.date_approve or o.date_order) else ''"/>
+        <t t-set="currency_name" t-value="(o.currency_id and o.currency_id.name) or 'QAR'"/>
+        <t t-set="shipping_partner" t-value="o.dest_address_id or (('picking_type_id' in o._fields and o.picking_type_id and o.picking_type_id.warehouse_id and o.picking_type_id.warehouse_id.partner_id) or company.partner_id)"/>
+        <t t-set="project_val" t-value="o.project_id.display_name if ('project_id' in o._fields and o.project_id) else ''"/>
+        <t t-set="quote_ref_val" t-value="o.partner_ref or o.origin or ''"/>
         <t t-set="payment_terms_val" t-value="o.payment_term_id.name if o.payment_term_id else ''"/>
-        <t t-set="maxwell_cust_val" t-value="o.maxwell_customer_id or ''"/>
-        <t t-set="quote_ref_val" t-value="o.quote_reference_no or o.partner_ref or ''"/>
-        <t t-set="work_completed_val" t-value="o.work_completed_date.strftime('%d/%m/%Y') if o.work_completed_date else (o.date_planned.strftime('%d/%m/%Y') if o.date_planned else '')"/>
-        <t t-set="payment_due_val" t-value="o.payment_due_date.strftime('%d/%m/%Y') if o.payment_due_date else ''"/>
         <t t-set="report_lines" t-value="o.order_line.filtered(lambda l: l.display_type or l.product_qty != 0)"/>
-        <t t-call="maxwell_custom.maxwell_unified_document_layout"/>
+        <t t-set="product_lines" t-value="report_lines.filtered(lambda l: l.display_type in (False, 'product'))"/>
+        <t t-set="gross_subtotal" t-value="round(sum((l.product_qty or 0.0) * (l.price_unit or 0.0) for l in product_lines), 2)"/>
+        <t t-set="total_discount" t-value="max(0.0, round(gross_subtotal - (o.amount_untaxed or 0.0), 2))"/>
+
+        <!-- 1. REPEATING PAGE HEADER -->
+        <div class="header maxwell-report-header">
+            <div class="maxwell-header-banner">
+                <img t-att-src="company._get_maxwell_header_logo_data_uri()"
+                     class="maxwell-header-img"
+                     alt="Maxwell Trading and Contracting WLL"/>
+            </div>
+        </div>
+
+        <div class="article maxwell-po-wrapper"
+             t-att-data-oe-model="o._name"
+             t-att-data-oe-id="o.id"
+             t-att-data-oe-lang="o.env.context.get('lang')"
+             style="font-family: Arial, 'Liberation Sans', Helvetica, sans-serif; color: #000000; background-color: #ffffff; font-size: 11px; padding: 0; margin: 0;">
+
+            <!-- Top Header, Supplier/PO Info, 3-Column Strip -->
+            <table class="o_ignore_layout_styling maxwell-po-table" style="width: 100%; border-collapse: collapse; margin: 0; font-size: 11px;">
+                <colgroup>
+                    <col style="width: 26%;"/>
+                    <col style="width: 24%;"/>
+                    <col style="width: 10%;"/>
+                    <col style="width: 40%;"/>
+                </colgroup>
+                <tbody>
+                    <!-- Title Banner -->
+                    <tr>
+                        <td colspan="4" style="background-color: #e6e6e6; text-align: center; font-weight: bold; font-size: 19px; padding: 6px 8px; letter-spacing: 0.4px;">
+                            <span t-out="doc_title"/>
+                        </td>
+                    </tr>
+                    <!-- Thin Spacer Row -->
+                    <tr>
+                        <td colspan="4" style="height: 14px; padding: 0;">&#160;</td>
+                    </tr>
+                    <!-- Supplier Info (Left) & PO / Shipping Info (Right) -->
+                    <tr>
+                        <td colspan="2" style="width: 50%; vertical-align: top; padding: 6px 8px; line-height: 1.45; min-height: 105px;">
+                            <div style="margin-bottom: 6px;">
+                                <span>Supplier Name: </span>
+                                <span style="font-weight: bold;" t-if="o.partner_id" t-out="o.partner_id.name"/>
+                            </div>
+                            <div>
+                                <div>Contact Details:</div>
+                                <t t-if="o.partner_id">
+                                    <div t-if="o.partner_id.street" t-out="o.partner_id.street"/>
+                                    <div t-if="o.partner_id.street2" t-out="o.partner_id.street2"/>
+                                    <div t-if="o.partner_id.city or o.partner_id.country_id"
+                                         t-out="', '.join(filter(None, [o.partner_id.city, o.partner_id.country_id.name if o.partner_id.country_id else '']))"/>
+                                    <div t-if="o.partner_id.phone">Tel: <span t-out="o.partner_id.phone"/></div>
+                                    <div t-if="o.partner_id.email">Email: <span t-out="o.partner_id.email"/></div>
+                                </t>
+                            </div>
+                        </td>
+                        <td colspan="2" style="width: 50%; vertical-align: top; padding: 6px 8px; line-height: 1.45; min-height: 105px;">
+                            <div style="margin-bottom: 4px;">
+                                <span t-out="po_no_label"/>&#160;<span style="font-weight: bold;" t-out="o.name or ''"/>
+                            </div>
+                            <div style="margin-bottom: 10px;">
+                                <span t-out="po_date_label"/>&#160;<span t-out="po_date_val"/>
+                            </div>
+                            <div>
+                                <div>Shipping Address:</div>
+                                <t t-if="shipping_partner">
+                                    <div style="font-weight: bold;" t-out="shipping_partner.name"/>
+                                    <div t-if="shipping_partner.street" t-out="shipping_partner.street"/>
+                                    <div t-if="shipping_partner.street2" t-out="shipping_partner.street2"/>
+                                    <div t-if="shipping_partner.city or shipping_partner.country_id"
+                                         t-out="', '.join(filter(None, [shipping_partner.city, shipping_partner.country_id.name if shipping_partner.country_id else '']))"/>
+                                    <div t-if="shipping_partner.phone">Tel: <span t-out="shipping_partner.phone"/></div>
+                                </t>
+                            </div>
+                        </td>
+                    </tr>
+                    <!-- 3-Column Metadata Headers -->
+                    <tr style="font-weight: bold; text-align: center;">
+                        <td style="padding: 4px 6px;">PROJECT</td>
+                        <td colspan="2" style="padding: 4px 6px;">QUOTATION REFERENCE</td>
+                        <td style="padding: 4px 6px;">PAYMENT TERMS</td>
+                    </tr>
+                    <!-- 3-Column Metadata Values -->
+                    <tr style="text-align: center; height: 28px;">
+                        <td style="padding: 4px 6px; vertical-align: middle;">
+                            <span t-out="project_val"/>&#160;
+                        </td>
+                        <td colspan="2" style="padding: 4px 6px; vertical-align: middle;">
+                            <span t-out="quote_ref_val"/>&#160;
+                        </td>
+                        <td style="padding: 4px 6px; vertical-align: middle;">
+                            <span t-out="payment_terms_val"/>&#160;
+                        </td>
+                    </tr>
+                    <!-- Thin Spacer Row -->
+                    <tr>
+                        <td colspan="4" style="height: 14px; padding: 0;">&#160;</td>
+                    </tr>
+                </tbody>
+            </table>
+
+            <!-- 9-Column Line Items & Totals Table (top border 0 so borders stay 1px flush) -->
+            <table class="o_ignore_layout_styling maxwell-po-table" style="width: 100%; border-collapse: collapse; margin: 0; font-size: 10.5px;">
+                <colgroup>
+                    <col style="width: 5%;"/>
+                    <col style="width: 35%;"/>
+                    <col style="width: 7%;"/>
+                    <col style="width: 6%;"/>
+                    <col style="width: 10%;"/>
+                    <col style="width: 8%;"/>
+                    <col style="width: 9%;"/>
+                    <col style="width: 9%;"/>
+                    <col style="width: 11%;"/>
+                </colgroup>
+                <thead>
+                    <tr style="font-weight: bold; text-align: center;">
+                        <th style="border-top: 0 none !important; padding: 4px 2px; text-align: center; vertical-align: middle;">Sl No.</th>
+                        <th style="border-top: 0 none !important; padding: 4px 4px; text-align: center; vertical-align: middle;">Description</th>
+                        <th style="border-top: 0 none !important; padding: 4px 2px; text-align: center; vertical-align: middle;">Unit</th>
+                        <th style="border-top: 0 none !important; padding: 4px 2px; text-align: center; vertical-align: middle;">Qty</th>
+                        <th style="border-top: 0 none !important; padding: 4px 3px; text-align: center; vertical-align: middle;">Unit Price</th>
+                        <th style="border-top: 0 none !important; padding: 4px 2px; text-align: center; vertical-align: middle;">Discount<br/>%</th>
+                        <th style="border-top: 0 none !important; padding: 4px 2px; text-align: center; vertical-align: middle;">Discount<br/>Price</th>
+                        <th style="border-top: 0 none !important; padding: 4px 3px; text-align: center; vertical-align: middle;">Net Price</th>
+                        <th style="border-top: 0 none !important; padding: 4px 3px; text-align: center; vertical-align: middle;">Total Price</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <t t-set="sl_no" t-value="0"/>
+                    <t t-set="row_count" t-value="0"/>
+                    <t t-foreach="report_lines" t-as="line">
+                        <t t-set="row_count" t-value="row_count + 1"/>
+                        <t t-if="line.display_type in (False, 'product')">
+                            <t t-set="sl_no" t-value="sl_no + 1"/>
+                            <t t-set="u_price" t-value="float(line.price_unit or 0.0)"/>
+                            <t t-set="disc_pct" t-value="float(line.discount or 0.0)"/>
+                            <t t-set="disc_unit" t-value="round(u_price * (disc_pct / 100.0), 2)"/>
+                            <t t-set="net_unit" t-value="round(u_price - disc_unit, 2)"/>
+                            <t t-set="qty_val" t-value="float(line.product_qty or 0.0)"/>
+                            <tr style="height: 24px;">
+                                <td style="padding: 4px 2px; text-align: center; vertical-align: top;">
+                                    <span t-out="sl_no"/>
+                                </td>
+                                <td style="padding: 4px 5px; text-align: left; vertical-align: top;">
+                                    <span t-field="line.name"/>
+                                </td>
+                                <td style="padding: 4px 2px; text-align: center; vertical-align: top;">
+                                    <span t-if="line.uom_id" t-out="line.uom_id.name"/>
+                                </td>
+                                <td style="padding: 4px 3px; text-align: center; vertical-align: top;">
+                                    <span t-out="int(qty_val) if qty_val == int(qty_val) else f'{qty_val:,.2f}'"/>
+                                </td>
+                                <td style="padding: 4px 4px; text-align: right; vertical-align: top;">
+                                    <span t-out="f'{u_price:,.2f}'"/>
+                                </td>
+                                <td style="padding: 4px 3px; text-align: center; vertical-align: top;">
+                                    <span t-out="f'{disc_pct:.2f}%' if disc_pct else '-'"/>
+                                </td>
+                                <td style="padding: 4px 4px; text-align: right; vertical-align: top;">
+                                    <span t-out="f'{disc_unit:,.2f}' if disc_unit else '-'"/>
+                                </td>
+                                <td style="padding: 4px 4px; text-align: right; vertical-align: top;">
+                                    <span t-out="f'{net_unit:,.2f}'"/>
+                                </td>
+                                <td style="padding: 4px 4px; text-align: right; vertical-align: top;">
+                                    <span t-out="f'{float(line.price_subtotal or 0.0):,.2f}'"/>
+                                </td>
+                            </tr>
+                        </t>
+                        <t t-else="">
+                            <tr style="height: 24px;">
+                                <td style="padding: 4px 2px;">&#160;</td>
+                                <td colspan="8" style="padding: 4px 5px; text-align: left; font-weight: bold;">
+                                    <span t-field="line.name"/>
+                                </td>
+                            </tr>
+                        </t>
+                    </t>
+
+                    <!-- Pad to at least 4 visual body rows matching reference layout -->
+                    <t t-if="row_count &lt; 4">
+                        <t t-foreach="range(4 - row_count)" t-as="pad_idx">
+                            <tr style="height: 28px;">
+                                <td>&#160;</td>
+                                <td>&#160;</td>
+                                <td>&#160;</td>
+                                <td>&#160;</td>
+                                <td>&#160;</td>
+                                <td>&#160;</td>
+                                <td>&#160;</td>
+                                <td>&#160;</td>
+                                <td>&#160;</td>
+                            </tr>
+                        </t>
+                    </t>
+
+                    <!-- Summary Totals Rows -->
+                    <tr style="height: 22px;">
+                        <td colspan="6" style="padding: 3px 6px; text-align: right;">
+                            Sub Total <span t-out="currency_name"/>
+                        </td>
+                        <td colspan="2" style="padding: 3px 4px;">&#160;</td>
+                        <td style="padding: 3px 5px; text-align: right;">
+                            <span t-out="f'{gross_subtotal:,.2f}' if gross_subtotal else '-'"/>
+                        </td>
+                    </tr>
+                    <tr style="height: 22px;">
+                        <td colspan="6" style="padding: 3px 6px; text-align: right;">
+                            Less: Discount Provided <span t-out="currency_name"/>
+                        </td>
+                        <td colspan="2" style="padding: 3px 4px;">&#160;</td>
+                        <td style="padding: 3px 5px; text-align: right;">
+                            <span t-out="f'{total_discount:,.2f}' if total_discount else '-'"/>
+                        </td>
+                    </tr>
+                    <tr t-if="o.amount_tax" style="height: 22px;">
+                        <td colspan="6" style="padding: 3px 6px; text-align: right;">
+                            Tax / VAT <span t-out="currency_name"/>
+                        </td>
+                        <td colspan="2" style="padding: 3px 4px;">&#160;</td>
+                        <td style="padding: 3px 5px; text-align: right;">
+                            <span t-out="f'{float(o.amount_tax):,.2f}'"/>
+                        </td>
+                    </tr>
+                    <tr style="height: 22px; font-weight: bold;">
+                        <td colspan="6" style="padding: 3px 6px; text-align: right;">
+                            Total Amount <span t-out="currency_name"/>
+                        </td>
+                        <td colspan="2" style="padding: 3px 4px;">&#160;</td>
+                        <td style="padding: 3px 5px; text-align: right;">
+                            <span t-out="f'{float(o.amount_total):,.2f}' if o.amount_total else '-'"/>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+
+            <!-- Bottom Box: Terms & Conditions, Signatures, Acceptance Note -->
+            <div style="border-left: 1px solid #000000; border-right: 1px solid #000000; border-bottom: 1px solid #000000; border-top: 0 none; padding: 6px 10px 8px 10px; page-break-inside: avoid; font-size: 11px;">
+                <div style="min-height: 76px; margin-bottom: 12px;">
+                    <div style="margin-bottom: 4px;">Terms &amp; Conditions:-</div>
+                    <div t-if="o.note and not is_html_empty(o.note)" t-field="o.note" style="font-size: 10.5px; line-height: 1.35;"/>
+                </div>
+
+                <table class="o_ignore_layout_styling maxwell-po-sig-table" style="width: 100%; border-collapse: collapse; border: 0 none !important; margin: 16px 0 20px 0; font-size: 11px;">
+                    <tbody style="border: 0 none !important;">
+                        <tr style="border: 0 none !important;">
+                            <td style="width: 33.3%; border: 0 none !important; text-align: center; vertical-align: top;">
+                                <div style="font-weight: bold;">Prepared by:</div>
+                                <div style="height: 46px;">&#160;</div>
+                                <div>Procurement Officer</div>
+                            </td>
+                            <td style="width: 33.3%; border: 0 none !important; text-align: center; vertical-align: top;">
+                                <div style="font-weight: bold;">Verified by:</div>
+                                <div style="height: 46px;">&#160;</div>
+                                <div>Senior Accountant</div>
+                            </td>
+                            <td style="width: 33.4%; border: 0 none !important; text-align: center; vertical-align: top;">
+                                <div style="font-weight: bold;">Approved by:</div>
+                                <div style="height: 46px;">&#160;</div>
+                                <div>Project Manager</div>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+
+                <div style="font-size: 10.5px; padding-left: 4px;">
+                    Note: Please acknowledge your acceptance by returning copy of PO signed by the authorised signatory with Company stamp
+                </div>
+            </div>
+        </div>
+
+        <!-- REPEATING PAGE FOOTER -->
+        <div class="footer maxwell-report-footer">
+            <div style="text-align: right; font-size: 10px; color: #444444; margin-bottom: 2px; font-family: Arial, 'Liberation Sans', Helvetica, sans-serif;">
+                Page <span class="page"/> / <span class="topage"/>
+            </div>
+            <div class="maxwell-footer-banner" t-out="company._get_maxwell_footer_html()"/>
+        </div>
     </template>
 
     <!-- Hook into purchase.report_purchaseorder & purchase.report_purchasequotation -->

@@ -18,22 +18,22 @@ class AccountMove(models.Model):
         string='LPO Received on',
         help='Date when the LPO was received.',
     )
-    maxwell_customer_id = fields.Char(
-        string='Maxwell Customer ID',
-        help='Maxwell Customer Identifier displayed on printed documents.',
-    )
-    quote_reference_no = fields.Char(
-        string='Quote Reference No.',
-        help='Reference quotation number.',
-    )
     work_completed_date = fields.Date(
         string='Work Completed on',
         help='Date of work completion.',
     )
-    prepared_by_designation = fields.Char(
-        string='Prepared By Designation',
-        default='Accountant',
-    )
+
+    def _get_maxwell_quote_reference(self):
+        self.ensure_one()
+        orders = self.env['sale.order']
+        if 'sale_line_ids' in self.env['account.move.line']._fields:
+            orders = self.invoice_line_ids.mapped('sale_line_ids.order_id')
+        if not orders and 'project_id' in self._fields and self.project_id:
+            if 'sale_order_id' in self.project_id._fields and self.project_id.sale_order_id:
+                orders = self.project_id.sale_order_id
+        if orders:
+            return ', '.join(orders.mapped('name'))
+        return self.invoice_origin or ''
 
     def _get_name_invoice_report(self):
         self.ensure_one()

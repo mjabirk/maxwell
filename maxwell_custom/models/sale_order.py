@@ -57,10 +57,7 @@ class SaleOrder(models.Model):
             'supplier_vendor_id': self.supplier_vendor_id,
             'lpo_reference': self.lpo_reference or self.client_order_ref or '',
             'lpo_received_date': self.lpo_received_date,
-            'maxwell_customer_id': self.maxwell_customer_id or self.partner_id.ref or '',
-            'quote_reference_no': self.quote_reference_no or self.name or '',
             'work_completed_date': self.work_completed_date,
-            'prepared_by_designation': self.prepared_by_designation or 'Accountant',
         })
         return invoice_vals
 

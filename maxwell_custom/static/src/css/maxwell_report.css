@@ -90,3 +90,40 @@
     margin: 0 !important;
 }
 
+.maxwell-po-wrapper,
+.maxwell-po-wrapper table,
+.maxwell-po-wrapper thead,
+.maxwell-po-wrapper tbody,
+.maxwell-po-wrapper tfoot,
+.maxwell-po-wrapper tr,
+.maxwell-po-wrapper th,
+.maxwell-po-wrapper td,
+.maxwell-po-wrapper div,
+.maxwell-po-wrapper span,
+.maxwell-po-wrapper p {
+    font-family: Arial, 'Liberation Sans', Helvetica, sans-serif !important;
+    color: #000000 !important;
+}
+
+.maxwell-po-wrapper table.maxwell-po-table {
+    width: 100% !important;
+    border-collapse: collapse !important;
+    table-layout: fixed !important;
+}
+
+.maxwell-po-wrapper table.maxwell-po-table th,
+.maxwell-po-wrapper table.maxwell-po-table td {
+    border: 1px solid #000000 !important;
+}
+
+.maxwell-po-wrapper table.maxwell-po-sig-table,
+.maxwell-po-wrapper table.maxwell-po-sig-table thead,
+.maxwell-po-wrapper table.maxwell-po-sig-table tbody,
+.maxwell-po-wrapper table.maxwell-po-sig-table tr,
+.maxwell-po-wrapper table.maxwell-po-sig-table td {
+    border: 0 none !important;
+    border-style: none !important;
+    border-width: 0 !important;
+}
+
+

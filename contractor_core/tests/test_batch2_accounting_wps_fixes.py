@@ -154,14 +154,12 @@ class TestBatch2AccountingWpsFixes(TransactionCase):
         self.assertEqual(bill_legal.invoice_line_ids[0].cost_head, 'legal')
         bill_legal.action_post()
 
-        # 2. Block 4 Misc PO propagates cost_head and Maxwell print fields into Vendor Bill
+        # 2. Block 4 Misc PO propagates cost_head into Vendor Bill
         po = self.env['purchase.order'].create({
             'partner_id': self.vendor.id,
             'company_id': self.company.id,
             'project_id': project_a.id,
             'cost_head': 'misc',
-            'lpo_reference': 'LPO-MISC-99',
-            'quote_reference_no': 'Q-MISC-88',
             'order_line': [(0, 0, {
                 'product_id': self.product.id,
                 'name': 'Temporary Site Fencing',
@@ -170,9 +168,6 @@ class TestBatch2AccountingWpsFixes(TransactionCase):
             })],
         })
         self.assertEqual(po.order_line[0].cost_head, 'misc')
-        inv_vals = po._prepare_invoice()
-        self.assertEqual(inv_vals['lpo_reference'], 'LPO-MISC-99')
-        self.assertEqual(inv_vals['quote_reference_no'], 'Q-MISC-88')
         aml_vals = po.order_line[0]._prepare_account_move_line()
         self.assertEqual(aml_vals['cost_head'], 'misc')
 
