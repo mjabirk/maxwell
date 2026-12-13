@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
+from markupsafe import Markup
 from odoo import models, fields, api, _
+from odoo.exceptions import UserError
 
 
 class ProjectProject(models.Model):
@@ -167,6 +169,36 @@ class ProjectProject360Ux(models.Model):
         currency_field='currency_id',
         compute='_compute_project_360_kpis',
     )
+    client_retention_held_amount = fields.Monetary(
+        string='Client Retention Held (AR)',
+        currency_field='currency_id',
+        compute='_compute_project_360_kpis',
+    )
+    subcontractor_retention_held_amount = fields.Monetary(
+        string='Subcontractor Retention Held (AP)',
+        currency_field='currency_id',
+        compute='_compute_project_360_kpis',
+    )
+    retention_pct = fields.Float(
+        string='Contract Retention (%)',
+        default=lambda self: self.env.company.default_retention_pct or 5.0,
+        help='Default contractual retention percentage applied to project billings.',
+    )
+    retention_cap_pct = fields.Float(
+        string='Retention Cap (% of Contract)',
+        default=lambda self: self.env.company.default_retention_cap_pct or 0.0,
+        help='Maximum cumulative client retention as percentage of Revised Contract Value (0 = uncapped).',
+    )
+    dlp_duration_days = fields.Integer(
+        string='DLP Duration (Days)',
+        default=lambda self: self.env.company.default_dlp_days or 365,
+        help='Contractual Defect Liability Period (DLP) duration following Taking Over Certificate (TOC).',
+    )
+    toc_date = fields.Date(
+        string='Taking Over Certificate (TOC) Date',
+        tracking=True,
+        help='Official project handover / Practical Completion date used to anchor Defect Liability Period expiry.',
+    )
     open_site_issues_count = fields.Integer(
         string='Open Site Issues',
         compute='_compute_project_360_kpis',
@@ -222,13 +254,20 @@ class ProjectProject360Ux(models.Model):
                 ])
                 billed = sum(invs.mapped('amount_untaxed'))
 
-            retention_held = 0.0
+            client_retention_held = 0.0
+            subcontractor_retention_held = 0.0
             if Retention is not None:
                 rets = Retention.sudo().search([
                     ('project_id', '=', proj.id),
-                    ('state', '!=', 'released'),
+                    ('state', 'not in', ('released', 'cancelled')),
                 ])
-                retention_held = sum(rets.mapped('retention_amount'))
+                use_rem = 'remaining_amount' in Retention._fields
+                for ret in rets:
+                    bal = ret.remaining_amount if use_rem else ret.retention_amount
+                    if ret.retention_type == 'subcontractor_payable':
+                        subcontractor_retention_held += bal
+                    else:
+                        client_retention_held += bal
 
             issues_cnt = 0
             if SiteIssue is not None:
@@ -242,7 +281,9 @@ class ProjectProject360Ux(models.Model):
             proj.remaining_project_budget = remaining_budget
             proj.earned_poc_revenue = earned_rev
             proj.total_billed_to_date = billed
-            proj.retention_held_amount = retention_held
+            proj.client_retention_held_amount = client_retention_held
+            proj.subcontractor_retention_held_amount = subcontractor_retention_held
+            proj.retention_held_amount = client_retention_held
             proj.open_site_issues_count = issues_cnt
 
     def action_view_site_issues(self):
@@ -269,4 +310,39 @@ class ProjectProject360Ux(models.Model):
             'view_mode': 'list,form',
             'domain': [('project_id', '=', self.id)],
             'context': {'default_project_id': self.id},
+        }
+
+    def action_apply_toc_date_to_retentions(self):
+        """Anchor open retention records on this project to the certified TOC date and DLP duration."""
+        self.ensure_one()
+        if not self.toc_date:
+            raise UserError(_("Please set the Taking Over Certificate (TOC) Date on the project before syncing retentions."))
+        Retention = self.env.get('contractor.retention.register')
+        if Retention is None:
+            return {'type': 'ir.actions.act_window_close'}
+        open_rets = Retention.search([
+            ('project_id', '=', self.id),
+            ('state', 'not in', ('released', 'cancelled')),
+        ])
+        for ret in open_rets:
+            ret.write({
+                'dlp_start_date': self.toc_date,
+                'dlp_duration_days': self.dlp_duration_days or 365,
+            })
+            ret.message_post(
+                body=Markup(_("<strong>TOC Applied:</strong> DLP anchored to TOC date %s (%d days) -> new expiry %s.")) % (
+                    self.toc_date, ret.dlp_duration_days, ret.dlp_expiry_date,
+                ),
+                message_type='notification',
+                subtype_xmlid='mail.mt_note',
+            )
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': _('Project TOC Synced'),
+                'message': _('Updated DLP start and expiry dates on %d open retention record(s).') % len(open_rets),
+                'type': 'success',
+                'sticky': False,
+            },
         }

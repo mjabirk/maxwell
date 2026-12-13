@@ -1,6 +1,58 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
 
+    <!-- Retention Release Wizard -->
+    <record id="view_contractor_retention_release_wizard_form" model="ir.ui.view">
+        <field name="name">contractor.retention.release.wizard.form</field>
+        <field name="model">contractor.retention.release.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Release / Claim Retention Tranche">
+                <group>
+                    <field name="retention_id" readonly="1"/>
+                    <field name="currency_id" invisible="1"/>
+                    <field name="remaining_amount" readonly="1"/>
+                    <field name="release_type"/>
+                    <field name="release_amount"/>
+                    <field name="release_date"/>
+                    <field name="create_commercial_invoice"/>
+                </group>
+                <group string="Notes / TOC Reference">
+                    <field name="notes" nolabel="1" placeholder="Enter TOC reference, consultant approval ref, or milestone notes..."/>
+                </group>
+                <footer>
+                    <button name="action_confirm_release" string="Post Release" type="object" class="btn-primary"/>
+                    <button string="Cancel" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <!-- Subcontractor Defect Back-Charge Wizard -->
+    <record id="view_contractor_retention_backcharge_wizard_form" model="ir.ui.view">
+        <field name="name">contractor.retention.backcharge.wizard.form</field>
+        <field name="model">contractor.retention.backcharge.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Deduct Defect Back-Charge from Retention">
+                <group>
+                    <field name="retention_id" readonly="1"/>
+                    <field name="company_id" invisible="1"/>
+                    <field name="currency_id" invisible="1"/>
+                    <field name="remaining_amount" readonly="1"/>
+                    <field name="backcharge_amount"/>
+                    <field name="offset_account_id"/>
+                    <field name="date"/>
+                </group>
+                <group string="Defect Rectification Justification">
+                    <field name="reason" nolabel="1" placeholder="Document unrectified defect items and back-charge cost breakdown..."/>
+                </group>
+                <footer>
+                    <button name="action_confirm_backcharge" string="Post Back-Charge Deduction" type="object" class="btn-danger"/>
+                    <button string="Cancel" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
     <!-- Retention Register Form View -->
     <record id="view_contractor_retention_register_form" model="ir.ui.view">
         <field name="name">contractor.retention.register.form</field>
@@ -12,49 +64,65 @@
                             string="PM Certify Snags Cleared"
                             type="object"
                             class="btn btn-warning"
-                            invisible="snags_rectified_confirmed or state == 'released'"
+                            invisible="snags_rectified_confirmed or state in ('released', 'cancelled')"
                             groups="contractor_core.group_contractor_project_manager"/>
                     <button name="action_approve_retention_release"
-                            string="Approve Retention Release"
+                            string="Approve Final Release"
                             type="object"
                             class="btn btn-success"
-                            invisible="not snags_rectified_confirmed or state not in ('held', 'dlp_expired_flagged', 'snag_cleared')"
+                            invisible="not snags_rectified_confirmed or state not in ('held', 'dlp_expired_flagged', 'snag_cleared', 'partially_released')"
                             groups="contractor_core.group_contractor_manager"/>
-                    <button name="action_release_retention"
-                            string="Execute Release &amp; Post GL"
+                    <button name="action_open_release_wizard"
+                            string="Partial / Claim Release"
                             type="object"
                             class="btn btn-primary"
-                            invisible="state != 'approved_for_release'"
-                            confirm="Are you sure you want to release this retention and post the accounting journal entry? This action cannot be undone."
+                            invisible="state in ('released', 'cancelled') or remaining_amount &lt;= 0"
                             groups="contractor_core.group_contractor_senior_accountant,contractor_core.group_contractor_manager"/>
-                    <field name="state" widget="statusbar" statusbar_visible="held,dlp_expired_flagged,snag_cleared,approved_for_release,released"/>
+                    <button name="action_release_retention"
+                            string="Full Final Release &amp; Post GL"
+                            type="object"
+                            class="btn btn-secondary"
+                            invisible="state not in ('approved_for_release', 'partially_released') or not snags_rectified_confirmed or remaining_amount &lt;= 0"
+                            confirm="Are you sure you want to release the full remaining retention and post the accounting journal entry?"
+                            groups="contractor_core.group_contractor_senior_accountant,contractor_core.group_contractor_manager"/>
+                    <button name="action_open_backcharge_wizard"
+                            string="Defect Back-Charge"
+                            type="object"
+                            class="btn btn-outline-danger"
+                            invisible="retention_type != 'subcontractor_payable' or state in ('released', 'cancelled') or remaining_amount &lt;= 0"
+                            groups="contractor_core.group_contractor_manager"/>
+                    <button name="action_print_retention_statement"
+                            string="Print Claim / Statement"
+                            type="object"
+                            class="btn btn-secondary"/>
+                    <field name="state" widget="statusbar" statusbar_visible="held,dlp_expired_flagged,snag_cleared,approved_for_release,partially_released,released"/>
                 </header>
                 <sheet>
                     <div class="oe_button_box" name="button_box">
                         <button name="action_view_invoice"
                                 type="object"
                                 class="oe_stat_button"
-                                icon="fa-file-text-o"
+                                icon="description"
                                 string="Source Invoice"
                                 invisible="not invoice_id"/>
                         <button name="action_view_withholding_move"
                                 type="object"
                                 class="oe_stat_button"
-                                icon="fa-book"
+                                icon="menu_book"
                                 string="Withholding JE"
                                 invisible="not withholding_move_id"/>
                         <button name="action_view_release_move"
                                 type="object"
                                 class="oe_stat_button"
-                                icon="fa-check-square-o"
-                                string="Release JE"
+                                icon="task_alt"
+                                string="Latest Release"
                                 invisible="not release_move_id"/>
                     </div>
                     <div class="alert alert-warning" role="alert" invisible="state != 'dlp_expired_flagged'">
                         <strong>Defect Liability Period (DLP) Expired:</strong> Time limit reached.
-                        Release is held pending Project Manager certification of the completed snag list.
+                        Final release is held pending Project Manager certification of the completed snag list.
                     </div>
-                    <div class="alert alert-success" role="alert" invisible="not snags_rectified_confirmed">
+                    <div class="alert alert-success" role="alert" invisible="not snags_rectified_confirmed or state in ('released', 'cancelled')">
                         <strong>Snag List Cleared:</strong> Project Manager certified that all defect items are 100% rectified. Ready for release approval.
                     </div>
 
@@ -73,10 +141,14 @@
                             <field name="company_id" groups="base.group_multi_company"/>
                             <field name="currency_id" invisible="1"/>
                         </group>
-                        <group string="Withholding Valuation">
+                        <group string="Withholding &amp; Balance Summary">
                             <field name="contract_amount" readonly="state != 'held'"/>
                             <field name="retention_pct" readonly="state != 'held'"/>
-                            <field name="retention_amount" class="fw-bold fs-4 text-primary" readonly="state != 'held'"/>
+                            <field name="retention_amount" readonly="state != 'held'"/>
+                            <field name="released_amount" readonly="1"/>
+                            <field name="backcharge_amount" readonly="1" invisible="backcharge_amount == 0"/>
+                            <field name="reversed_amount" readonly="1" invisible="reversed_amount == 0"/>
+                            <field name="remaining_amount" class="fw-bold fs-4 text-primary" readonly="1"/>
                             <field name="retention_account_id" readonly="state != 'held'"/>
                             <field name="withholding_move_id" readonly="1"/>
                         </group>
@@ -84,8 +156,8 @@
 
                     <group>
                         <group string="Defect Liability Period (DLP)">
-                            <field name="dlp_start_date" readonly="state != 'held'"/>
-                            <field name="dlp_duration_days" readonly="state != 'held'"/>
+                            <field name="dlp_start_date" readonly="state in ('released', 'cancelled')"/>
+                            <field name="dlp_duration_days" readonly="state in ('released', 'cancelled')"/>
                             <field name="dlp_expiry_date" readonly="1"/>
                             <field name="is_current_classification" widget="boolean_toggle" readonly="1"/>
                         </group>
@@ -99,6 +171,21 @@
                     </group>
 
                     <notebook>
+                        <page string="Releases, Back-Charges &amp; History" name="release_history">
+                            <field name="release_line_ids" readonly="1">
+                                <list string="Retention Movements">
+                                    <field name="release_date"/>
+                                    <field name="release_type"/>
+                                    <field name="reference"/>
+                                    <field name="amount" sum="Total Movements"/>
+                                    <field name="move_id"/>
+                                    <field name="claim_invoice_id"/>
+                                    <field name="posted_by_id"/>
+                                    <field name="notes"/>
+                                    <button name="action_open_accounting_move" type="object" string="Open Entry" icon="open_in_new"/>
+                                </list>
+                            </field>
+                        </page>
                         <page string="Snag List Clearance Hard-Stop Gate" name="snag_gate">
                             <group>
                                 <group string="PM Certification">
@@ -107,11 +194,24 @@
                                     <field name="snag_confirmation_date" readonly="1"/>
                                 </group>
                                 <group string="Handover Certificates &amp; Snag Files">
-                                    <field name="snag_attachment_ids" widget="many2many_binary" readonly="state == 'released'"/>
+                                    <field name="snag_attachment_ids" widget="many2many_binary" readonly="state in ('released', 'cancelled')"/>
                                 </group>
                             </group>
                             <separator string="PM Snag Rectification Audit Notes"/>
-                            <field name="snag_notes" readonly="state == 'released'" placeholder="Enter details of inspected snag items, Taking Over Certificate (TOC), and consultant sign-off..."/>
+                            <field name="snag_notes" readonly="state in ('released', 'cancelled')" placeholder="Enter details of inspected snag items, Taking Over Certificate (TOC), and consultant sign-off..."/>
+                        </page>
+                        <page string="Retention Bond / Bank Guarantee" name="retention_bond">
+                            <group>
+                                <group string="Guarantee Coverage">
+                                    <field name="secured_by_bond" readonly="state in ('released', 'cancelled')"/>
+                                    <field name="bond_reference" invisible="not secured_by_bond" readonly="state in ('released', 'cancelled')"/>
+                                    <field name="bond_bank_name" invisible="not secured_by_bond" readonly="state in ('released', 'cancelled')"/>
+                                </group>
+                                <group string="Validity &amp; Value">
+                                    <field name="bond_amount" invisible="not secured_by_bond" readonly="state in ('released', 'cancelled')"/>
+                                    <field name="bond_expiry_date" invisible="not secured_by_bond" readonly="state in ('released', 'cancelled')"/>
+                                </group>
+                            </group>
                         </page>
                     </notebook>
                 </sheet>
@@ -125,23 +225,35 @@
         <field name="name">contractor.retention.register.list</field>
         <field name="model">contractor.retention.register</field>
         <field name="arch" type="xml">
-            <list string="Retention Register" decoration-success="state == 'released'" decoration-warning="state == 'dlp_expired_flagged'" decoration-info="state == 'snag_cleared'">
+            <list string="Retention Register"
+                  decoration-success="state == 'released'"
+                  decoration-warning="state == 'dlp_expired_flagged'"
+                  decoration-info="state in ('snag_cleared', 'partially_released')"
+                  decoration-muted="state == 'cancelled'">
                 <field name="name"/>
                 <field name="retention_type"/>
                 <field name="project_id"/>
                 <field name="partner_id"/>
                 <field name="retention_pct"/>
-                <field name="retention_amount" sum="Total Retention Held"/>
+                <field name="retention_amount" sum="Total Withheld"/>
+                <field name="released_amount" sum="Total Released" optional="show"/>
+                <field name="backcharge_amount" sum="Total Back-Charges" optional="hide"/>
+                <field name="remaining_amount" sum="Total Balance Held"/>
                 <field name="dlp_expiry_date"/>
+                <field name="secured_by_bond" widget="boolean_toggle" optional="hide"/>
                 <field name="is_current_classification" widget="boolean_toggle" optional="show"/>
                 <field name="snags_rectified_confirmed" widget="boolean_toggle"/>
-                <field name="state" widget="badge" decoration-success="state == 'released'" decoration-warning="state == 'dlp_expired_flagged'" decoration-info="state == 'approved_for_release'"/>
+                <field name="state" widget="badge"
+                       decoration-success="state == 'released'"
+                       decoration-warning="state == 'dlp_expired_flagged'"
+                       decoration-info="state in ('approved_for_release', 'partially_released')"
+                       decoration-muted="state == 'cancelled'"/>
                 <field name="company_id" groups="base.group_multi_company"/>
             </list>
         </field>
     </record>
 
-    <!-- Action for Retention Register -->
+    <!-- Search View -->
     <record id="view_contractor_retention_register_search" model="ir.ui.view">
         <field name="name">contractor.retention.register.search</field>
         <field name="model">contractor.retention.register</field>
@@ -151,17 +263,21 @@
                 <field name="project_id"/>
                 <field name="partner_id"/>
                 <field name="invoice_id"/>
-                <filter string="Client Receivable" name="client_receivable" domain="[('retention_type', '=', 'client_receivable')]"/>
-                <filter string="Subcontractor Payable" name="subcontractor_payable" domain="[('retention_type', '=', 'subcontractor_payable')]"/>
+                <filter string="Client Receivable (AR)" name="client_receivable" domain="[('retention_type', '=', 'client_receivable')]"/>
+                <filter string="Subcontractor Payable (AP)" name="subcontractor_payable" domain="[('retention_type', '=', 'subcontractor_payable')]"/>
                 <separator/>
-                <filter string="Held" name="held" domain="[('state', '=', 'held')]"/>
+                <filter string="Open / Unsettled" name="open_retentions" domain="[('state', 'not in', ('released', 'cancelled'))]"/>
+                <filter string="Held Under DLP" name="held" domain="[('state', '=', 'held')]"/>
                 <filter string="DLP Expired" name="dlp_expired" domain="[('state', '=', 'dlp_expired_flagged')]"/>
                 <filter string="Snag Cleared" name="snag_cleared" domain="[('state', '=', 'snag_cleared')]"/>
                 <filter string="Approved for Release" name="approved_for_release" domain="[('state', '=', 'approved_for_release')]"/>
+                <filter string="Partially Released" name="partially_released" domain="[('state', '=', 'partially_released')]"/>
                 <filter string="Released" name="released" domain="[('state', '=', 'released')]"/>
+                <filter string="Cancelled" name="cancelled" domain="[('state', '=', 'cancelled')]"/>
                 <separator/>
-                <filter string="Current Classification" name="current_classification" domain="[('is_current_classification', '=', True)]"/>
+                <filter string="Current (&lt;= 12M)" name="current_classification" domain="[('is_current_classification', '=', True)]"/>
                 <filter string="Snags Rectified" name="snags_rectified" domain="[('snags_rectified_confirmed', '=', True)]"/>
+                <filter string="Secured by Bond" name="secured_by_bond" domain="[('secured_by_bond', '=', True)]"/>
                 <group>
                     <filter string="Retention Type" name="group_by_type" context="{'group_by': 'retention_type'}"/>
                     <filter string="Project" name="group_by_project" context="{'group_by': 'project_id'}"/>
@@ -182,7 +298,7 @@
                 <field name="retention_type"/>
                 <field name="project_id"/>
                 <field name="partner_id"/>
-                <field name="retention_amount"/>
+                <field name="remaining_amount"/>
                 <field name="state"/>
             </calendar>
         </field>
@@ -197,6 +313,8 @@
                 <field name="retention_type" type="col"/>
                 <field name="contract_amount" type="measure"/>
                 <field name="retention_amount" type="measure"/>
+                <field name="released_amount" type="measure"/>
+                <field name="remaining_amount" type="measure"/>
             </pivot>
         </field>
     </record>
@@ -206,6 +324,7 @@
         <field name="res_model">contractor.retention.register</field>
         <field name="view_mode">list,form,calendar,pivot</field>
         <field name="search_view_id" ref="view_contractor_retention_register_search"/>
+        <field name="context">{'search_default_open_retentions': 1}</field>
         <field name="help" type="html">
             <p class="o_view_nocontent_smiling_face">
                 Manage client and subcontractor DLP retention withholdings and snag rectification clearance gates.
@@ -213,21 +332,31 @@
         </field>
     </record>
 
-    <!-- Inherit account.move form to show retention withholding section -->
+    <!-- Inherit account.move form to show retention withholding section & smart button -->
     <record id="view_move_form_retention_contractor" model="ir.ui.view">
         <field name="name">account.move.form.retention.contractor</field>
         <field name="model">account.move</field>
         <field name="inherit_id" ref="account.view_move_form"/>
         <field name="arch" type="xml">
+            <xpath expr="//div[@name='button_box']" position="inside">
+                <button name="action_view_retention_register"
+                        type="object"
+                        class="oe_stat_button"
+                        icon="verified_user"
+                        string="Retention Register"
+                        invisible="not retention_register_id"/>
+            </xpath>
             <xpath expr="//group[@id='header_right_group']" position="inside">
-                <field name="has_retention" invisible="move_type not in ('out_invoice', 'in_invoice')"/>
-                <field name="retention_pct" invisible="not has_retention"/>
-                <field name="retention_amount" invisible="not has_retention" readonly="1"/>
-                <field name="retention_account_id" invisible="not has_retention"/>
+                <field name="is_retention_release_move" invisible="1"/>
+                <field name="has_retention" invisible="move_type not in ('out_invoice', 'in_invoice') or is_retention_release_move" readonly="state != 'draft'"/>
+                <field name="retention_pct" invisible="not has_retention" readonly="state != 'draft'"/>
+                <field name="retention_amount" invisible="not has_retention" readonly="state != 'draft'"/>
+                <field name="net_payable_after_retention" class="fw-bold text-primary" invisible="not has_retention" readonly="1"/>
+                <field name="retention_cap_remaining" invisible="not has_retention or move_type != 'out_invoice'" readonly="1" groups="base.group_no_one"/>
+                <field name="retention_account_id" invisible="not has_retention" readonly="state != 'draft'"/>
                 <field name="retention_register_id" invisible="not retention_register_id" readonly="1"/>
             </xpath>
         </field>
     </record>
 
 </odoo>
-

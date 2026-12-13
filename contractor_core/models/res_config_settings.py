@@ -219,6 +219,11 @@ class ResConfigSettings(models.TransientModel):
         readonly=False,
         string='Default Defect Liability Period (Days)',
     )
+    default_retention_cap_pct = fields.Float(
+        related='company_id.default_retention_cap_pct',
+        readonly=False,
+        string='Default Retention Cap (% of Contract)',
+    )
     bank_unmatched_escalation_days = fields.Integer(
         related='company_id.bank_unmatched_escalation_days',
         readonly=False,
@@ -294,6 +299,24 @@ class ResConfigSettings(models.TransientModel):
         related='company_id.default_payroll_payable_account_id',
         readonly=False,
         string='Default Payroll & Settlement Payable Account',
+        check_company=True,
+    )
+    default_client_retention_account_id = fields.Many2one(
+        related='company_id.default_client_retention_account_id',
+        readonly=False,
+        string='Client Retention Receivable Account',
+        check_company=True,
+    )
+    default_subcontractor_retention_account_id = fields.Many2one(
+        related='company_id.default_subcontractor_retention_account_id',
+        readonly=False,
+        string='Subcontractor Retention Payable Account',
+        check_company=True,
+    )
+    default_retention_backcharge_account_id = fields.Many2one(
+        related='company_id.default_retention_backcharge_account_id',
+        readonly=False,
+        string='Retention Defect Back-Charge Offset Account',
         check_company=True,
     )
     allow_legacy_import_without_project = fields.Boolean(

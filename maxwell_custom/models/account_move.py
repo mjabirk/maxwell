@@ -48,6 +48,9 @@ class AccountMove(models.Model):
     def _get_maxwell_amount_in_words(self):
         self.ensure_one()
         if self.currency_id:
-            return self.currency_id.amount_to_text(self.amount_total)
+            amount = self.amount_total
+            if 'has_retention' in self._fields and self.has_retention and self.retention_amount:
+                amount = max(0.0, (self.amount_total or 0.0) - (self.retention_amount or 0.0))
+            return self.currency_id.amount_to_text(amount)
         return ''
 

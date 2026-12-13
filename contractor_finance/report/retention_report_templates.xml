@@ -1,0 +1,299 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- ====================================================================== -->
+    <!-- 1. RETENTION RELEASE CLAIM / SUBCONTRACTOR SETTLEMENT STATEMENT (PDF)  -->
+    <!-- ====================================================================== -->
+    <template id="report_retention_statement_document">
+        <t t-set="o" t-value="o.with_context(lang=o.partner_id.lang)"/>
+        <t t-set="company" t-value="(o.company_id or res_company) or env.company"/>
+        <t t-set="is_client" t-value="o.retention_type == 'client_receivable'"/>
+        <t t-set="doc_title" t-value="'CLIENT RETENTION RELEASE CLAIM / DEMAND NOTE' if is_client else 'SUBCONTRACTOR RETENTION SETTLEMENT STATEMENT'"/>
+        <t t-set="curr" t-value="o.currency_id.name or 'QAR'"/>
+        <div class="header">
+            <t t-if="env.ref('maxwell_custom.paperformat_maxwell', raise_if_not_found=False)">
+                <img t-att-src="company._get_maxwell_header_logo_data_uri()" style="width: 100%; height: auto; display: block;" alt="Company Header"/>
+            </t>
+        </div>
+
+        <div class="article" style="font-family: Arial, 'Liberation Sans', Helvetica, sans-serif; color: #000000; font-size: 11px;">
+            <table style="width: 100%; border-collapse: collapse; border: 1px solid #000000; margin-bottom: 10px;">
+                <tr>
+                    <td colspan="2" style="background-color: #efefef; border-bottom: 1px solid #000000; padding: 8px; text-align: center; font-weight: bold; font-size: 16px;">
+                        <span t-out="doc_title"/>
+                    </td>
+                </tr>
+                <tr>
+                    <td style="width: 50%; border-right: 1px solid #000000; border-bottom: 1px solid #000000; padding: 6px 8px; vertical-align: top;">
+                        <div style="font-weight: bold; margin-bottom: 4px;" t-out="'Client / Employer:' if is_client else 'Subcontractor / Payee:'"/>
+                        <div style="font-weight: bold;" t-out="o.partner_id.name"/>
+                        <div t-if="o.partner_id.street" t-out="o.partner_id.street"/>
+                        <div t-if="o.partner_id.city or o.partner_id.country_id"
+                             t-out="', '.join(filter(None, [o.partner_id.city, o.partner_id.country_id.name if o.partner_id.country_id else '']))"/>
+                        <div t-if="o.partner_id.phone">Tel: <span t-out="o.partner_id.phone"/></div>
+                        <div t-if="o.partner_id.email">Email: <span t-out="o.partner_id.email"/></div>
+                    </td>
+                    <td style="width: 50%; border-bottom: 1px solid #000000; padding: 6px 8px; vertical-align: top; line-height: 1.45;">
+                        <div><strong>Retention Ref:</strong> <span t-out="o.name"/></div>
+                        <div><strong>Project Site:</strong> <span t-out="o.project_id.display_name"/></div>
+                        <div><strong>Source Invoice / Bill:</strong> <span t-out="o.invoice_id.name if o.invoice_id else '-'"/></div>
+                        <div><strong>DLP Start / Expiry:</strong> <span t-out="o.dlp_start_date.strftime('%d/%m/%Y') if o.dlp_start_date else '-'"/> - <span t-out="o.dlp_expiry_date.strftime('%d/%m/%Y') if o.dlp_expiry_date else '-'"/></div>
+                        <div><strong>Snag Clearance:</strong> <span t-out="'PM Certified' if o.snags_rectified_confirmed else 'Pending Inspection'"/></div>
+                    </td>
+                </tr>
+            </table>
+
+            <table style="width: 100%; border-collapse: collapse; border: 1px solid #000000; margin-bottom: 12px;">
+                <tr style="background-color: #e8e8e8; font-weight: bold; text-align: center;">
+                    <th style="border: 1px solid #000000; padding: 5px;">Certified Base Amount</th>
+                    <th style="border: 1px solid #000000; padding: 5px;">Retention Rate</th>
+                    <th style="border: 1px solid #000000; padding: 5px;">Gross Retention Held</th>
+                    <th style="border: 1px solid #000000; padding: 5px;">Released to Date</th>
+                    <th style="border: 1px solid #000000; padding: 5px;">Back-Charges / Reversals</th>
+                    <th style="border: 1px solid #000000; padding: 5px;">Remaining Balance</th>
+                </tr>
+                <tr style="text-align: center; font-weight: bold;">
+                    <td style="border: 1px solid #000000; padding: 6px;"><span t-out="f'{(o.contract_amount or 0.0):,.2f}'"/> <span t-out="curr"/></td>
+                    <td style="border: 1px solid #000000; padding: 6px;"><span t-out="f'{(o.retention_pct or 0.0):.2f}%'"/></td>
+                    <td style="border: 1px solid #000000; padding: 6px;"><span t-out="f'{(o.retention_amount or 0.0):,.2f}'"/> <span t-out="curr"/></td>
+                    <td style="border: 1px solid #000000; padding: 6px;"><span t-out="f'{(o.released_amount or 0.0):,.2f}'"/> <span t-out="curr"/></td>
+                    <td style="border: 1px solid #000000; padding: 6px;"><span t-out="f'{((o.backcharge_amount or 0.0) + (o.reversed_amount or 0.0)):,.2f}'"/> <span t-out="curr"/></td>
+                    <td style="border: 1px solid #000000; padding: 6px;"><span t-out="f'{(o.remaining_amount or 0.0):,.2f}'"/> <span t-out="curr"/></td>
+                </tr>
+            </table>
+
+            <div style="font-weight: bold; margin-bottom: 4px;">Release Tranches, Back-Charges &amp; Adjustment History</div>
+            <table style="width: 100%; border-collapse: collapse; border: 1px solid #000000; margin-bottom: 14px;">
+                <thead>
+                    <tr style="background-color: #e8e8e8; font-weight: bold; text-align: center;">
+                        <th style="border: 1px solid #000000; padding: 4px;">Date</th>
+                        <th style="border: 1px solid #000000; padding: 4px;">Milestone / Type</th>
+                        <th style="border: 1px solid #000000; padding: 4px;">Reference / Voucher</th>
+                        <th style="border: 1px solid #000000; padding: 4px;">Remarks</th>
+                        <th style="border: 1px solid #000000; padding: 4px; text-align: right;">Amount (<span t-out="curr"/>)</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <t t-if="not o.release_line_ids">
+                        <tr>
+                            <td colspan="5" style="border: 1px solid #000000; padding: 6px; text-align: center;">No release tranches or deductions posted yet.</td>
+                        </tr>
+                    </t>
+                    <t t-foreach="o.release_line_ids" t-as="rline">
+                        <tr>
+                            <td style="border: 1px solid #000000; padding: 4px; text-align: center;">
+                                <span t-out="rline.release_date.strftime('%d/%m/%Y') if rline.release_date else ''"/>
+                            </td>
+                            <td style="border: 1px solid #000000; padding: 4px;">
+                                <span t-out="dict(rline._fields['release_type'].selection).get(rline.release_type, rline.release_type)"/>
+                            </td>
+                            <td style="border: 1px solid #000000; padding: 4px;">
+                                <span t-out="rline.reference or (rline.claim_invoice_id.name if rline.claim_invoice_id else (rline.move_id.name if rline.move_id else ''))"/>
+                            </td>
+                            <td style="border: 1px solid #000000; padding: 4px;">
+                                <span t-out="rline.notes or ''"/>
+                            </td>
+                            <td style="border: 1px solid #000000; padding: 4px; text-align: right;">
+                                <span t-out="f'{(rline.amount or 0.0):,.2f}'"/>
+                            </td>
+                        </tr>
+                    </t>
+                </tbody>
+            </table>
+
+            <div t-if="o.snag_notes" style="border: 1px solid #000000; padding: 6px 8px; margin-bottom: 14px;">
+                <strong>PM Snag Rectification &amp; Handover Remarks:</strong>
+                <div t-out="o.snag_notes" style="margin-top: 3px;"/>
+            </div>
+
+            <div t-if="is_client" style="text-align: center; font-style: italic; margin-bottom: 16px;">
+                <div><strong>Bank Transfer Details:</strong> Maxwell Trading &amp; Contracting WLL</div>
+                <div>Ac No.0252-040550-001, IBAN: QA22 QNBA 0000 0000 0252-040550-001 | Swift: QNBAQAQA (QNB Al Wakrah Branch)</div>
+            </div>
+
+            <table style="width: 100%; border-collapse: collapse; border: 1px solid #000000; page-break-inside: avoid;">
+                <tr>
+                    <td style="width: 33.3%; border-right: 1px solid #000000; padding: 8px; vertical-align: top;">
+                        <div style="font-weight: bold;">Prepared By (Finance)</div>
+                        <div style="height: 44px;">&#160;</div>
+                        <div>Name / Date:</div>
+                    </td>
+                    <td style="width: 33.3%; border-right: 1px solid #000000; padding: 8px; vertical-align: top;">
+                        <div style="font-weight: bold;">Snag Certified By (PM)</div>
+                        <div style="height: 24px;">&#160;</div>
+                        <div><span t-out="o.snag_confirmed_by_id.name if o.snag_confirmed_by_id else ''"/></div>
+                        <div>Date: <span t-out="o.snag_confirmation_date.strftime('%d/%m/%Y') if o.snag_confirmation_date else ''"/></div>
+                    </td>
+                    <td style="width: 33.4%; padding: 8px; vertical-align: top;">
+                        <div style="font-weight: bold;">Authorized By (Management)</div>
+                        <div style="height: 24px;">&#160;</div>
+                        <div><span t-out="o.approver_id.name if o.approver_id else ''"/></div>
+                        <div>Date: <span t-out="o.approval_date.strftime('%d/%m/%Y') if o.approval_date else ''"/></div>
+                    </td>
+                </tr>
+            </table>
+        </div>
+
+        <div class="footer">
+            <div style="text-align: right; font-size: 10px;">Page <span class="page"/> / <span class="topage"/></div>
+            <t t-if="env.ref('maxwell_custom.paperformat_maxwell', raise_if_not_found=False)">
+                <div t-out="company._get_maxwell_footer_html()"/>
+            </t>
+        </div>
+    </template>
+
+    <template id="report_retention_statement">
+        <t t-call="web.html_container">
+            <t t-foreach="docs" t-as="o">
+                <t t-call="contractor_finance.report_retention_statement_document"/>
+            </t>
+        </t>
+    </template>
+
+    <record id="action_report_retention_statement" model="ir.actions.report">
+        <field name="name">Retention Claim / Settlement Statement</field>
+        <field name="model">contractor.retention.register</field>
+        <field name="report_type">qweb-pdf</field>
+        <field name="report_name">contractor_finance.report_retention_statement</field>
+        <field name="print_report_name">'Retention_Statement_%s' % (object.name or 'RET')</field>
+        <field name="binding_model_id" ref="model_contractor_retention_register"/>
+        <field name="binding_type">report</field>
+    </record>
+
+    <!-- ====================================================================== -->
+    <!-- 2. PROJECT-WISE RETENTION SUMMARY STATEMENT (PDF)                      -->
+    <!-- ====================================================================== -->
+    <template id="report_project_retention_summary_document">
+        <t t-set="company" t-value="(o.company_id or res_company) or env.company"/>
+        <t t-set="curr" t-value="(o.currency_id and o.currency_id.name) or 'QAR'"/>
+        <t t-set="all_rets" t-value="env['contractor.retention.register'].search([('project_id', '=', o.id), ('state', '!=', 'cancelled')])"/>
+        <t t-set="ar_rets" t-value="all_rets.filtered(lambda r: r.retention_type == 'client_receivable')"/>
+        <t t-set="ap_rets" t-value="all_rets.filtered(lambda r: r.retention_type == 'subcontractor_payable')"/>
+        <t t-set="rev_contract_val" t-value="o.revised_contract_value if 'revised_contract_value' in o._fields else 0.0"/>
+        <t t-set="proj_toc_date" t-value="o.toc_date if 'toc_date' in o._fields else False"/>
+        <t t-set="proj_ret_pct" t-value="o.retention_pct if 'retention_pct' in o._fields else 0.0"/>
+        <t t-set="proj_ret_cap" t-value="o.retention_cap_pct if 'retention_cap_pct' in o._fields else 0.0"/>
+
+        <div class="header">
+            <t t-if="env.ref('maxwell_custom.paperformat_maxwell', raise_if_not_found=False)">
+                <img t-att-src="company._get_maxwell_header_logo_data_uri()" style="width: 100%; height: auto; display: block;" alt="Company Header"/>
+            </t>
+        </div>
+
+        <div class="article" style="font-family: Arial, 'Liberation Sans', Helvetica, sans-serif; color: #000000; font-size: 11px;">
+            <table style="width: 100%; border-collapse: collapse; border: 1px solid #000000; margin-bottom: 10px;">
+                <tr>
+                    <td colspan="4" style="background-color: #efefef; border-bottom: 1px solid #000000; padding: 7px; text-align: center; font-weight: bold; font-size: 16px;">
+                        PROJECT RETENTION SUMMARY STATEMENT
+                    </td>
+                </tr>
+                <tr>
+                    <td style="border: 1px solid #000000; padding: 5px; font-weight: bold; background-color: #e8e8e8;">Project</td>
+                    <td style="border: 1px solid #000000; padding: 5px;" t-out="o.display_name"/>
+                    <td style="border: 1px solid #000000; padding: 5px; font-weight: bold; background-color: #e8e8e8;">Client</td>
+                    <td style="border: 1px solid #000000; padding: 5px;" t-out="o.partner_id.name if o.partner_id else '-'"/>
+                </tr>
+                <tr>
+                    <td style="border: 1px solid #000000; padding: 5px; font-weight: bold; background-color: #e8e8e8;">Revised Contract Value</td>
+                    <td style="border: 1px solid #000000; padding: 5px;">
+                        <span t-out="f'{(rev_contract_val or 0.0):,.2f}'"/> <span t-out="curr"/>
+                    </td>
+                    <td style="border: 1px solid #000000; padding: 5px; font-weight: bold; background-color: #e8e8e8;">TOC Date / Retention %</td>
+                    <td style="border: 1px solid #000000; padding: 5px;">
+                        <span t-out="proj_toc_date.strftime('%d/%m/%Y') if proj_toc_date else 'Not Issued'"/> |
+                        <span t-out="f'{(proj_ret_pct or 0.0):.2f}%'"/>
+                        (Cap: <span t-out="f'{(proj_ret_cap or 0.0):.2f}%'"/>)
+                    </td>
+                </tr>
+            </table>
+
+            <div style="font-weight: bold; margin-bottom: 4px;">A. Client Retention Receivable (AR)</div>
+            <table style="width: 100%; border-collapse: collapse; border: 1px solid #000000; margin-bottom: 12px;">
+                <tr style="background-color: #e8e8e8; font-weight: bold; text-align: center;">
+                    <th style="border: 1px solid #000000; padding: 4px;">Ref</th>
+                    <th style="border: 1px solid #000000; padding: 4px;">Invoice</th>
+                    <th style="border: 1px solid #000000; padding: 4px;">DLP Expiry</th>
+                    <th style="border: 1px solid #000000; padding: 4px; text-align: right;">Held</th>
+                    <th style="border: 1px solid #000000; padding: 4px; text-align: right;">Released</th>
+                    <th style="border: 1px solid #000000; padding: 4px; text-align: right;">Remaining</th>
+                    <th style="border: 1px solid #000000; padding: 4px;">Status</th>
+                </tr>
+                <t t-if="not ar_rets">
+                    <tr><td colspan="7" style="border: 1px solid #000000; padding: 5px; text-align: center;">No client retention records.</td></tr>
+                </t>
+                <t t-foreach="ar_rets" t-as="r">
+                    <tr>
+                        <td style="border: 1px solid #000000; padding: 4px;" t-out="r.name"/>
+                        <td style="border: 1px solid #000000; padding: 4px;" t-out="r.invoice_id.name if r.invoice_id else '-'"/>
+                        <td style="border: 1px solid #000000; padding: 4px; text-align: center;" t-out="r.dlp_expiry_date.strftime('%d/%m/%Y') if r.dlp_expiry_date else '-'"/>
+                        <td style="border: 1px solid #000000; padding: 4px; text-align: right;" t-out="f'{r.retention_amount:,.2f}'"/>
+                        <td style="border: 1px solid #000000; padding: 4px; text-align: right;" t-out="f'{r.released_amount:,.2f}'"/>
+                        <td style="border: 1px solid #000000; padding: 4px; text-align: right; font-weight: bold;" t-out="f'{r.remaining_amount:,.2f}'"/>
+                        <td style="border: 1px solid #000000; padding: 4px;" t-out="dict(r._fields['state'].selection).get(r.state, r.state)"/>
+                    </tr>
+                </t>
+            </table>
+
+            <div style="font-weight: bold; margin-bottom: 4px;">B. Subcontractor Retention Payable (AP)</div>
+            <table style="width: 100%; border-collapse: collapse; border: 1px solid #000000; margin-bottom: 12px;">
+                <tr style="background-color: #e8e8e8; font-weight: bold; text-align: center;">
+                    <th style="border: 1px solid #000000; padding: 4px;">Ref</th>
+                    <th style="border: 1px solid #000000; padding: 4px;">Subcontractor</th>
+                    <th style="border: 1px solid #000000; padding: 4px;">DLP Expiry</th>
+                    <th style="border: 1px solid #000000; padding: 4px; text-align: right;">Held</th>
+                    <th style="border: 1px solid #000000; padding: 4px; text-align: right;">Released / Back-Charge</th>
+                    <th style="border: 1px solid #000000; padding: 4px; text-align: right;">Remaining</th>
+                    <th style="border: 1px solid #000000; padding: 4px;">Status</th>
+                </tr>
+                <t t-if="not ap_rets">
+                    <tr><td colspan="7" style="border: 1px solid #000000; padding: 5px; text-align: center;">No subcontractor retention records.</td></tr>
+                </t>
+                <t t-foreach="ap_rets" t-as="r">
+                    <tr>
+                        <td style="border: 1px solid #000000; padding: 4px;" t-out="r.name"/>
+                        <td style="border: 1px solid #000000; padding: 4px;" t-out="r.partner_id.name"/>
+                        <td style="border: 1px solid #000000; padding: 4px; text-align: center;" t-out="r.dlp_expiry_date.strftime('%d/%m/%Y') if r.dlp_expiry_date else '-'"/>
+                        <td style="border: 1px solid #000000; padding: 4px; text-align: right;" t-out="f'{r.retention_amount:,.2f}'"/>
+                        <td style="border: 1px solid #000000; padding: 4px; text-align: right;" t-out="f'{(r.released_amount + r.backcharge_amount):,.2f}'"/>
+                        <td style="border: 1px solid #000000; padding: 4px; text-align: right; font-weight: bold;" t-out="f'{r.remaining_amount:,.2f}'"/>
+                        <td style="border: 1px solid #000000; padding: 4px;" t-out="dict(r._fields['state'].selection).get(r.state, r.state)"/>
+                    </tr>
+                </t>
+            </table>
+
+            <t t-set="net_ar" t-value="sum(ar_rets.mapped('remaining_amount'))"/>
+            <t t-set="net_ap" t-value="sum(ap_rets.mapped('remaining_amount'))"/>
+            <table style="width: 100%; border-collapse: collapse; border: 1px solid #000000;">
+                <tr style="background-color: #e8e8e8; font-weight: bold;">
+                    <td style="border: 1px solid #000000; padding: 6px;">Net Client Retention Receivable: <span t-out="f'{net_ar:,.2f}'"/> <span t-out="curr"/></td>
+                    <td style="border: 1px solid #000000; padding: 6px;">Net Subcontractor Retention Payable: <span t-out="f'{net_ap:,.2f}'"/> <span t-out="curr"/></td>
+                    <td style="border: 1px solid #000000; padding: 6px;">Net Cash Position: <span t-out="f'{(net_ar - net_ap):,.2f}'"/> <span t-out="curr"/></td>
+                </tr>
+            </table>
+        </div>
+
+        <div class="footer">
+            <div style="text-align: right; font-size: 10px;">Page <span class="page"/> / <span class="topage"/></div>
+            <t t-if="env.ref('maxwell_custom.paperformat_maxwell', raise_if_not_found=False)">
+                <div t-out="company._get_maxwell_footer_html()"/>
+            </t>
+        </div>
+    </template>
+
+    <template id="report_project_retention_summary">
+        <t t-call="web.html_container">
+            <t t-foreach="docs" t-as="o">
+                <t t-call="contractor_finance.report_project_retention_summary_document"/>
+            </t>
+        </t>
+    </template>
+
+    <record id="action_report_project_retention_summary" model="ir.actions.report">
+        <field name="name">Project Retention Summary Statement</field>
+        <field name="model">project.project</field>
+        <field name="report_type">qweb-pdf</field>
+        <field name="report_name">contractor_finance.report_project_retention_summary</field>
+        <field name="print_report_name">'Project_Retention_%s' % (object.name or 'PRJ')</field>
+        <field name="binding_model_id" ref="project.model_project_project"/>
+        <field name="binding_type">report</field>
+    </record>
+</odoo>

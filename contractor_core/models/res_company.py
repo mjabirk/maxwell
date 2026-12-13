@@ -231,6 +231,11 @@ class ResCompany(models.Model):
         default=365,
         help='Default contractual Defect Liability Period (DLP) duration in days before final retention release.',
     )
+    default_retention_cap_pct = fields.Float(
+        string='Default Retention Cap (% of Contract)',
+        default=0.0,
+        help='Maximum cumulative retention as % of revised contract value (0 = uncapped).',
+    )
     bank_unmatched_escalation_days = fields.Integer(
         string='Bank Unmatched Escalation SLA (Days)',
         default=7,
@@ -312,6 +317,27 @@ class ResCompany(models.Model):
         string='Default Payroll & Settlement Payable Account',
         check_company=True,
         help='Default payable/liability account used for payroll runs, temporary wage settlements, leave salary, ticket allowances, and EOSB.',
+    )
+    default_client_retention_account_id = fields.Many2one(
+        'account.account',
+        string='Client Retention Receivable Account',
+        check_company=True,
+        domain="[('account_type', 'in', ('asset_receivable', 'asset_current', 'asset_non_current')), ('reconcile', '=', True)]",
+        help='Dedicated reconcilable Retention Receivable GL account used to separate client retention withholdings from Trade AR.',
+    )
+    default_subcontractor_retention_account_id = fields.Many2one(
+        'account.account',
+        string='Subcontractor Retention Payable Account',
+        check_company=True,
+        domain="[('account_type', 'in', ('liability_payable', 'liability_current', 'liability_non_current')), ('reconcile', '=', True)]",
+        help='Dedicated reconcilable Retention Payable GL account used to separate subcontractor retention withholdings from Trade AP.',
+    )
+    default_retention_backcharge_account_id = fields.Many2one(
+        'account.account',
+        string='Retention Defect Back-Charge Offset Account',
+        check_company=True,
+        domain="[('account_type', 'in', ('income', 'income_other', 'expense', 'expense_direct_cost'))]",
+        help='Default income/expense offset account credited when deducting defect rectification back-charges from subcontractor retention.',
     )
     allow_legacy_import_without_project = fields.Boolean(
         string='Allow Legacy Data Import Without Project Code',

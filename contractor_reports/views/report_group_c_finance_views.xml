@@ -153,19 +153,26 @@
         <field name="arch" type="xml">
             <list string="Retention Money &amp; DLP Expiry Ageing" create="false" edit="false" delete="false">
                 <field name="dlp_expiry_date"/>
+                <field name="maturity_bucket" widget="badge" decoration-danger="maturity_bucket == 'overdue_expired'" decoration-warning="maturity_bucket == '0_30'"/>
                 <field name="retention_id"/>
                 <field name="name" optional="hide"/>
                 <field name="project_id"/>
                 <field name="partner_id"/>
                 <field name="retention_type"/>
-                <field name="contract_amount" sum="Total"/>
+                <field name="contract_amount" sum="Total" optional="hide"/>
                 <field name="retention_pct"/>
-                <field name="retention_amount" sum="Total"/>
+                <field name="retention_amount" sum="Total Gross"/>
+                <field name="released_amount" sum="Total Released" optional="show"/>
+                <field name="backcharge_amount" sum="Total Back-Charges" optional="hide"/>
+                <field name="remaining_amount" sum="Total Held"/>
+                <field name="net_cash_flow_impact" sum="Net Cash Impact (+AR/-AP)"/>
                 <field name="days_to_dlp"/>
+                <field name="secured_by_bond" optional="hide"/>
+                <field name="bond_expiry_date" optional="hide"/>
                 <field name="is_current_classification"/>
                 <field name="snags_rectified_confirmed"/>
                 <field name="state"/>
-                <button name="action_open_source_record" type="object" string="Open" icon="fa-external-link"/>
+                <button name="action_open_source_record" type="object" string="Open" icon="open_in_new"/>
             </list>
         </field>
     </record>
@@ -177,8 +184,10 @@
         <field name="arch" type="xml">
             <pivot string="Retention Money &amp; DLP Expiry Ageing">
                 <field name="project_id" type="row"/>
+                <field name="maturity_bucket" type="col"/>
                 <field name="retention_type" type="col"/>
-                <field name="retention_amount" type="measure"/>
+                <field name="remaining_amount" type="measure"/>
+                <field name="net_cash_flow_impact" type="measure"/>
             </pivot>
         </field>
     </record>
@@ -189,8 +198,8 @@
         <field name="model">contractor.report.retention.dlp</field>
         <field name="arch" type="xml">
             <graph string="Retention Money &amp; DLP Expiry Ageing" type="bar">
-                <field name="project_id"/>
-                <field name="retention_amount" type="measure"/>
+                <field name="maturity_bucket"/>
+                <field name="remaining_amount" type="measure"/>
             </graph>
         </field>
     </record>
@@ -205,13 +214,17 @@
                 <field name="project_id"/>
                 <field name="partner_id"/>
                 <field name="retention_type"/>
+                <field name="maturity_bucket"/>
                 <separator/>
+                <filter name="open_only" string="Open / Unsettled" domain="[('state', 'not in', ('released', 'cancelled'))]"/>
                 <filter name="dlp_expired" string="DLP Expired / Ready" domain="[('state', 'in', ('dlp_expired_flagged', 'snag_cleared', 'approved_for_release'))]"/>
+                <filter name="due_30" string="Maturing &lt;= 30 Days" domain="[('maturity_bucket', '=', '0_30')]"/>
                 <filter name="held" string="Currently Held" domain="[('state', '=', 'held')]"/>
                 <filter name="client_receivable" string="Client Receivable" domain="[('retention_type', '=', 'client_receivable')]"/>
                 <filter name="subcontractor_payable" string="Subcontractor Payable" domain="[('retention_type', '=', 'subcontractor_payable')]"/>
                 <separator/>
                 <group>
+                    <filter string="Maturity Bucket" name="group_by_maturity_bucket" context="{'group_by': 'maturity_bucket'}"/>
                     <filter string="Project" name="group_by_project_id" context="{'group_by': 'project_id'}"/>
                     <filter string="Contracting Party" name="group_by_partner_id" context="{'group_by': 'partner_id'}"/>
                     <filter string="Retention Type" name="group_by_retention_type" context="{'group_by': 'retention_type'}"/>
@@ -223,10 +236,120 @@
 
     <!-- Retention Money and DLP Expiry Ageing Action -->
     <record id="action_contractor_report_retention_dlp" model="ir.actions.act_window">
-        <field name="name">Retention Money &amp; DLP Expiry Ageing</field>
+        <field name="name">Retention Maturity &amp; Cash-Flow Forecast</field>
         <field name="res_model">contractor.report.retention.dlp</field>
         <field name="view_mode">list,pivot,graph</field>
         <field name="search_view_id" ref="view_contractor_report_retention_dlp_search"/>
+        <field name="context">{'search_default_open_only': 1}</field>
+    </record>
+
+    <!-- Project-Wise Retention & Cap Summary Views -->
+    <record id="view_contractor_report_retention_project_summary_list" model="ir.ui.view">
+        <field name="name">contractor.report.retention.project.summary.list</field>
+        <field name="model">contractor.report.retention.project.summary</field>
+        <field name="arch" type="xml">
+            <list string="Project-Wise Retention &amp; Cap Summary" create="false" edit="false" delete="false">
+                <field name="project_id"/>
+                <field name="partner_id"/>
+                <field name="revised_contract_value"/>
+                <field name="retention_cap_pct"/>
+                <field name="retention_cap_limit" sum="Total Cap"/>
+                <field name="toc_date"/>
+                <field name="next_dlp_expiry_date"/>
+                <field name="client_retention_gross" sum="Client Gross" optional="show"/>
+                <field name="client_retention_released" sum="Client Released" optional="show"/>
+                <field name="client_retention_remaining" sum="Client AR Balance"/>
+                <field name="subcontractor_retention_gross" sum="Subcon Gross" optional="hide"/>
+                <field name="subcontractor_retention_released" sum="Subcon Released" optional="hide"/>
+                <field name="subcontractor_backcharge" sum="Subcon Back-Charges" optional="show"/>
+                <field name="subcontractor_retention_remaining" sum="Subcon AP Balance"/>
+                <field name="net_retention_position" sum="Net Retention Position"/>
+                <button name="action_open_source_record" type="object" string="Open Project" icon="open_in_new"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_contractor_report_retention_project_summary_pivot" model="ir.ui.view">
+        <field name="name">contractor.report.retention.project.summary.pivot</field>
+        <field name="model">contractor.report.retention.project.summary</field>
+        <field name="arch" type="xml">
+            <pivot string="Project-Wise Retention Summary">
+                <field name="project_id" type="row"/>
+                <field name="client_retention_remaining" type="measure"/>
+                <field name="subcontractor_retention_remaining" type="measure"/>
+                <field name="net_retention_position" type="measure"/>
+            </pivot>
+        </field>
+    </record>
+
+    <record id="view_contractor_report_retention_project_summary_search" model="ir.ui.view">
+        <field name="name">contractor.report.retention.project.summary.search</field>
+        <field name="model">contractor.report.retention.project.summary</field>
+        <field name="arch" type="xml">
+            <search string="Project-Wise Retention Summary">
+                <field name="project_id"/>
+                <field name="partner_id"/>
+                <filter name="has_toc" string="TOC Issued" domain="[('toc_date', '!=', False)]"/>
+                <filter name="open_client_ar" string="Has Open Client AR" domain="[('client_retention_remaining', '&gt;', 0)]"/>
+                <group>
+                    <filter string="Client" name="group_by_partner" context="{'group_by': 'partner_id'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_contractor_report_retention_project_summary" model="ir.actions.act_window">
+        <field name="name">Project-Wise Retention &amp; Cap Summary</field>
+        <field name="res_model">contractor.report.retention.project.summary</field>
+        <field name="view_mode">list,pivot</field>
+        <field name="search_view_id" ref="view_contractor_report_retention_project_summary_search"/>
+    </record>
+
+    <!-- Retention Sub-Ledger vs. GL Reconciliation Audit Views -->
+    <record id="view_contractor_report_retention_gl_reconciliation_list" model="ir.ui.view">
+        <field name="name">contractor.report.retention.gl.reconciliation.list</field>
+        <field name="model">contractor.report.retention.gl.reconciliation</field>
+        <field name="arch" type="xml">
+            <list string="Retention Sub-Ledger vs. GL Reconciliation Audit" create="false" edit="false" delete="false"
+                  decoration-danger="not is_reconciled" decoration-success="is_reconciled">
+                <field name="project_id"/>
+                <field name="partner_id"/>
+                <field name="retention_type"/>
+                <field name="retention_account_id"/>
+                <field name="subledger_balance" sum="Total Sub-Ledger"/>
+                <field name="gl_balance" sum="Total GL Balance"/>
+                <field name="variance_amount" sum="Total Variance"/>
+                <field name="is_reconciled" widget="boolean_toggle"/>
+                <button name="action_open_source_record" type="object" string="Open Project" icon="open_in_new"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_contractor_report_retention_gl_reconciliation_search" model="ir.ui.view">
+        <field name="name">contractor.report.retention.gl.reconciliation.search</field>
+        <field name="model">contractor.report.retention.gl.reconciliation</field>
+        <field name="arch" type="xml">
+            <search string="Retention vs. GL Reconciliation">
+                <field name="project_id"/>
+                <field name="partner_id"/>
+                <field name="retention_account_id"/>
+                <filter name="variances_only" string="Unreconciled Variances Only" domain="[('is_reconciled', '=', False)]"/>
+                <filter name="client_ar" string="Client Receivable (AR)" domain="[('retention_type', '=', 'client_receivable')]"/>
+                <filter name="subcon_ap" string="Subcontractor Payable (AP)" domain="[('retention_type', '=', 'subcontractor_payable')]"/>
+                <group>
+                    <filter string="Project" name="group_by_project" context="{'group_by': 'project_id'}"/>
+                    <filter string="Retention Account" name="group_by_account" context="{'group_by': 'retention_account_id'}"/>
+                    <filter string="Type" name="group_by_type" context="{'group_by': 'retention_type'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_contractor_report_retention_gl_reconciliation" model="ir.actions.act_window">
+        <field name="name">Retention Sub-Ledger vs. GL Reconciliation</field>
+        <field name="res_model">contractor.report.retention.gl.reconciliation</field>
+        <field name="view_mode">list</field>
+        <field name="search_view_id" ref="view_contractor_report_retention_gl_reconciliation_search"/>
     </record>
 
     <!-- Bank Rec Status and Variance Tracker List View -->

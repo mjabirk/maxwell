@@ -19,6 +19,16 @@ access_retention_reg_snr,contractor.retention.register.snr,contractor.retention.
 access_retention_reg_pm,contractor.retention.register.pm,contractor.retention.register,contractor_core.group_contractor_project_manager,ru,
 access_retention_reg_mgr,contractor.retention.register.mgr,contractor.retention.register,contractor_core.group_contractor_manager,cru,
 access_retention_reg_admin,contractor.retention.register.admin,contractor.retention.register,base.group_system,crud,
+access_retention_rel_line_acc,contractor.retention.release.line.acc,contractor.retention.release.line,contractor_core.group_contractor_accountant,cru,
+access_retention_rel_line_snr,contractor.retention.release.line.snr,contractor.retention.release.line,contractor_core.group_contractor_senior_accountant,cru,
+access_retention_rel_line_pm,contractor.retention.release.line.pm,contractor.retention.release.line,contractor_core.group_contractor_project_manager,r,
+access_retention_rel_line_mgr,contractor.retention.release.line.mgr,contractor.retention.release.line,contractor_core.group_contractor_manager,cru,
+access_retention_rel_line_admin,contractor.retention.release.line.admin,contractor.retention.release.line,base.group_system,crud,
+access_retention_rel_wiz_acc,contractor.retention.release.wizard.acc,contractor.retention.release.wizard,contractor_core.group_contractor_senior_accountant,crud,
+access_retention_rel_wiz_mgr,contractor.retention.release.wizard.mgr,contractor.retention.release.wizard,contractor_core.group_contractor_manager,crud,
+access_retention_rel_wiz_admin,contractor.retention.release.wizard.admin,contractor.retention.release.wizard,base.group_system,crud,
+access_retention_bc_wiz_mgr,contractor.retention.backcharge.wizard.mgr,contractor.retention.backcharge.wizard,contractor_core.group_contractor_manager,crud,
+access_retention_bc_wiz_admin,contractor.retention.backcharge.wizard.admin,contractor.retention.backcharge.wizard,base.group_system,crud,
 access_bank_rec_acc,contractor.bank.reconciliation.acc,contractor.bank.reconciliation,contractor_core.group_contractor_accountant,cru,
 access_bank_rec_snr,contractor.bank.reconciliation.snr,contractor.bank.reconciliation,contractor_core.group_contractor_senior_accountant,cru,
 access_bank_rec_mgr,contractor.bank.reconciliation.mgr,contractor.bank.reconciliation,contractor_core.group_contractor_manager,cru,
@@ -85,6 +95,7 @@ rule_contractor_fixed_asset_multi_company,Fixed Asset Multi-Company,contractor.f
 rule_contractor_asset_verification_multi_company,Asset Verification Multi-Company,contractor.asset.verification,,crud,"['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]"
 rule_contractor_project_wip_schedule_multi_company,Project WIP Schedule Multi-Company,contractor.project.wip.schedule,,crud,"['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]"
 rule_contractor_retention_register_multi_company,Retention Register Multi-Company,contractor.retention.register,,crud,"['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]"
+rule_contractor_retention_release_line_multi_company,Retention Release Line Multi-Company,contractor.retention.release.line,,crud,"['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]"
 rule_contractor_bank_reconciliation_multi_company,Bank Reconciliation Multi-Company,contractor.bank.reconciliation,,crud,"['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]"
 rule_contractor_related_party_multi_company,Related Party Multi-Company,contractor.related.party,,crud,"['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]"
 rule_contractor_partner_current_account_multi_company,Partner Current Account Multi-Company,contractor.partner.current.account,,crud,"['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]"

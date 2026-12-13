@@ -285,6 +285,14 @@ access_contractor_report_free_vs_project_stock_pm,contractor.report.free_vs_proj
 access_contractor_report_free_vs_project_stock_acct,contractor.report.free_vs_project_stock.acct,contractor.report.free_vs_project_stock,contractor_core.group_contractor_accountant,r,
 access_contractor_report_free_vs_project_stock_mgr,contractor.report.free_vs_project_stock.mgr,contractor.report.free_vs_project_stock,contractor_core.group_contractor_manager,r,
 access_contractor_report_free_vs_project_stock_admin,contractor.report.free_vs_project_stock.admin,contractor.report.free_vs_project_stock,base.group_system,crud,
+access_contractor_report_ret_proj_sum_acct,contractor.report.retention.project.summary.acct,contractor.report.retention.project.summary,contractor_core.group_contractor_accountant,r,
+access_contractor_report_ret_proj_sum_pm,contractor.report.retention.project.summary.pm,contractor.report.retention.project.summary,contractor_core.group_contractor_project_manager,r,
+access_contractor_report_ret_proj_sum_mgr,contractor.report.retention.project.summary.mgr,contractor.report.retention.project.summary,contractor_core.group_contractor_manager,r,
+access_contractor_report_ret_proj_sum_admin,contractor.report.retention.project.summary.admin,contractor.report.retention.project.summary,base.group_system,crud,
+access_contractor_report_ret_gl_rec_acct,contractor.report.retention.gl.reconciliation.acct,contractor.report.retention.gl.reconciliation,contractor_core.group_contractor_accountant,r,
+access_contractor_report_ret_gl_rec_snr,contractor.report.retention.gl.reconciliation.snr,contractor.report.retention.gl.reconciliation,contractor_core.group_contractor_senior_accountant,r,
+access_contractor_report_ret_gl_rec_mgr,contractor.report.retention.gl.reconciliation.mgr,contractor.report.retention.gl.reconciliation,contractor_core.group_contractor_manager,r,
+access_contractor_report_ret_gl_rec_admin,contractor.report.retention.gl.reconciliation.admin,contractor.report.retention.gl.reconciliation,base.group_system,crud,
 rule_contractor_report_agency_reconciliation_multi_company,contractor_report_agency_reconciliation Multi-Company,contractor.report.agency.reconciliation,,crud,"['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]"
 rule_contractor_report_ap_ageing_multi_company,contractor_report_ap_ageing Multi-Company,contractor.report.ap.ageing,,crud,"['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]"
 rule_contractor_report_ar_ageing_escalation_multi_company,contractor_report_ar_ageing_escalation Multi-Company,contractor.report.ar.ageing.escalation,,crud,"['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]"
@@ -356,3 +364,5 @@ rule_contractor_report_labour_budget_variance_multi_company,contractor_report_la
 rule_contractor_report_employee_advances_multi_company,contractor_report_employee_advances Multi-Company,contractor.report.employee.advances,,crud,"['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]"
 rule_contractor_report_monthly_financial_pack_multi_company,contractor_report_monthly_financial_pack Multi-Company,contractor.report.monthly.financial.pack,,crud,"['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]"
 rule_contractor_report_free_vs_project_stock_multi_company,contractor_report_free_vs_project_stock Multi-Company,contractor.report.free_vs_project_stock,,crud,"['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]"
+rule_contractor_report_ret_proj_sum_multi_company,contractor_report_retention_project_summary Multi-Company,contractor.report.retention.project.summary,,crud,"['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]"
+rule_contractor_report_ret_gl_rec_multi_company,contractor_report_retention_gl_reconciliation Multi-Company,contractor.report.retention.gl.reconciliation,,crud,"['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]"

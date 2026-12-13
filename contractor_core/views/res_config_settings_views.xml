@@ -395,6 +395,15 @@
                                     </div>
                                 </div>
                                 <div class="row mt8">
+                                    <label for="default_retention_cap_pct" class="col-lg-5 o_light_label"/>
+                                    <div class="col-lg-7">
+                                        <div class="input-group">
+                                            <field name="default_retention_cap_pct" class="oe_inline"/>
+                                            <span class="input-group-text">%</span>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="row mt8">
                                     <label for="ar_escalation_overdue_days" class="col-lg-5 o_light_label"/>
                                     <div class="col-lg-7">
                                         <div class="input-group">
@@ -502,6 +511,24 @@
                                     <label for="default_payroll_payable_account_id" class="col-lg-5 o_light_label"/>
                                     <div class="col-lg-7">
                                         <field name="default_payroll_payable_account_id"/>
+                                    </div>
+                                </div>
+                                <div class="row mt8">
+                                    <label for="default_client_retention_account_id" class="col-lg-5 o_light_label"/>
+                                    <div class="col-lg-7">
+                                        <field name="default_client_retention_account_id"/>
+                                    </div>
+                                </div>
+                                <div class="row mt8">
+                                    <label for="default_subcontractor_retention_account_id" class="col-lg-5 o_light_label"/>
+                                    <div class="col-lg-7">
+                                        <field name="default_subcontractor_retention_account_id"/>
+                                    </div>
+                                </div>
+                                <div class="row mt8">
+                                    <label for="default_retention_backcharge_account_id" class="col-lg-5 o_light_label"/>
+                                    <div class="col-lg-7">
+                                        <field name="default_retention_backcharge_account_id"/>
                                     </div>
                                 </div>
                             </div>

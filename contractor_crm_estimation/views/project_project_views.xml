@@ -42,6 +42,18 @@
                     <field name="total_approved_vo_value" widget="monetary" options="{'currency_field': 'currency_id'}"/>
                     <field name="revised_contract_value" widget="monetary" options="{'currency_field': 'currency_id'}" class="oe_subtotal_footer_separator"/>
                     <field name="total_schedule_extension_days"/>
+                    <field name="retention_pct"/>
+                    <field name="retention_cap_pct"/>
+                    <field name="dlp_duration_days"/>
+                    <label for="toc_date"/>
+                    <div class="o_row">
+                        <field name="toc_date"/>
+                        <button name="action_apply_toc_date_to_retentions"
+                                string="Apply TOC to Retentions"
+                                type="object"
+                                class="btn-link"
+                                invisible="not toc_date"/>
+                    </div>
                 </group>
             </xpath>
 
@@ -113,8 +125,12 @@
                             <strong><field name="earned_poc_revenue" widget="monetary" readonly="1" class="oe_inline"/> / <field name="total_billed_to_date" widget="monetary" readonly="1" class="oe_inline"/></strong>
                         </div>
                         <div class="col-md-2">
-                            <div class="text-muted text-uppercase">Retention Held</div>
-                            <strong class="fs-6"><field name="retention_held_amount" widget="monetary" readonly="1" class="oe_inline"/></strong>
+                            <div class="text-muted text-uppercase">Retention (AR / AP)</div>
+                            <strong>
+                                <field name="client_retention_held_amount" widget="monetary" readonly="1" class="oe_inline"/>
+                                /
+                                <field name="subcontractor_retention_held_amount" widget="monetary" readonly="1" class="oe_inline"/>
+                            </strong>
                         </div>
                     </div>
                 </div>

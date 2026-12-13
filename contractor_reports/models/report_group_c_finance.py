@@ -139,17 +139,34 @@ class ContractorReportRetentionDLP(models.Model):
     ], string='Classification', readonly=True)
     contract_amount = fields.Monetary(string='Base Contract Billing', currency_field='currency_id', readonly=True)
     retention_pct = fields.Float(string='Retention (%)', readonly=True)
-    retention_amount = fields.Monetary(string='Withheld Retention', currency_field='currency_id', readonly=True)
+    retention_amount = fields.Monetary(string='Gross Retention', currency_field='currency_id', readonly=True)
+    released_amount = fields.Monetary(string='Released to Date', currency_field='currency_id', readonly=True)
+    backcharge_amount = fields.Monetary(string='Back-Charges', currency_field='currency_id', readonly=True)
+    remaining_amount = fields.Monetary(string='Remaining Held', currency_field='currency_id', readonly=True)
+    net_cash_flow_impact = fields.Monetary(string='Net Cash Impact (+AR / -AP)', currency_field='currency_id', readonly=True)
     dlp_expiry_date = fields.Date(string='DLP Expiry Date', readonly=True)
     days_to_dlp = fields.Integer(string='Days to Expiry', readonly=True)
+    maturity_bucket = fields.Selection([
+        ('overdue_expired', 'Overdue / DLP Expired'),
+        ('0_30', '0 - 30 Days'),
+        ('31_90', '31 - 90 Days'),
+        ('91_180', '91 - 180 Days'),
+        ('181_365', '181 - 365 Days (Current)'),
+        ('over_365', '> 365 Days (Non-Current)'),
+        ('closed', 'Released / Cancelled'),
+    ], string='Maturity Bucket', readonly=True)
     is_current_classification = fields.Boolean(string='Current Maturing (<=12M)', readonly=True)
+    secured_by_bond = fields.Boolean(string='Secured by Bond', readonly=True)
+    bond_expiry_date = fields.Date(string='Bond Expiry Date', readonly=True)
     snags_rectified_confirmed = fields.Boolean(string='Snags PM Certified', readonly=True)
     state = fields.Selection([
         ('held', 'Held Under DLP'),
         ('dlp_expired_flagged', 'DLP Expired (Awaiting Snags)'),
         ('snag_cleared', 'Snags Rectified (Ready for Approval)'),
         ('approved_for_release', 'Approved for Release'),
+        ('partially_released', 'Partially Released (TOC)'),
         ('released', 'Disbursed / Collected'),
+        ('cancelled', 'Cancelled / Reversed'),
     ], string='Status', readonly=True)
     company_id = fields.Many2one('res.company', string='Company', readonly=True)
     currency_id = fields.Many2one('res.currency', string='Currency', readonly=True)
@@ -164,12 +181,34 @@ class ContractorReportRetentionDLP(models.Model):
                 r.project_id AS project_id,
                 r.partner_id AS partner_id,
                 r.retention_type AS retention_type,
-                r.contract_amount AS contract_amount,
-                r.retention_pct AS retention_pct,
-                r.retention_amount AS retention_amount,
+                COALESCE(r.contract_amount, 0.0) AS contract_amount,
+                COALESCE(r.retention_pct, 0.0) AS retention_pct,
+                COALESCE(r.retention_amount, 0.0) AS retention_amount,
+                COALESCE(r.released_amount, 0.0) AS released_amount,
+                COALESCE(r.backcharge_amount, 0.0) AS backcharge_amount,
+                COALESCE(r.remaining_amount, r.retention_amount, 0.0) AS remaining_amount,
+                CASE
+                    WHEN r.state IN ('released', 'cancelled') THEN 0.0
+                    WHEN r.retention_type = 'client_receivable' THEN COALESCE(r.remaining_amount, r.retention_amount, 0.0)
+                    ELSE -COALESCE(r.remaining_amount, r.retention_amount, 0.0)
+                END AS net_cash_flow_impact,
                 r.dlp_expiry_date AS dlp_expiry_date,
                 (r.dlp_expiry_date - CURRENT_DATE) AS days_to_dlp,
-                r.is_current_classification AS is_current_classification,
+                CASE
+                    WHEN r.state IN ('released', 'cancelled') THEN 'closed'
+                    WHEN r.dlp_expiry_date IS NULL OR r.dlp_expiry_date <= CURRENT_DATE THEN 'overdue_expired'
+                    WHEN (r.dlp_expiry_date - CURRENT_DATE) <= 30 THEN '0_30'
+                    WHEN (r.dlp_expiry_date - CURRENT_DATE) <= 90 THEN '31_90'
+                    WHEN (r.dlp_expiry_date - CURRENT_DATE) <= 180 THEN '91_180'
+                    WHEN (r.dlp_expiry_date - CURRENT_DATE) <= 365 THEN '181_365'
+                    ELSE 'over_365'
+                END AS maturity_bucket,
+                CASE
+                    WHEN r.dlp_expiry_date IS NULL OR r.dlp_expiry_date <= (CURRENT_DATE + INTERVAL '365 days') THEN TRUE
+                    ELSE FALSE
+                END AS is_current_classification,
+                COALESCE(r.secured_by_bond, FALSE) AS secured_by_bond,
+                r.bond_expiry_date AS bond_expiry_date,
                 r.snags_rectified_confirmed AS snags_rectified_confirmed,
                 r.state AS state,
                 r.company_id AS company_id,
@@ -777,6 +816,184 @@ class ContractorReportMonthlyFinancialPack(models.Model):
                 rc.currency_id AS currency_id
             FROM contractor_period_close pc
             LEFT JOIN res_company rc ON rc.id = pc.company_id
+        )""")
+
+
+# -------------------------------------------------------------------------
+# 69. Project-Wise Retention & Cap Summary
+# -------------------------------------------------------------------------
+class ContractorReportRetentionProjectSummary(models.Model):
+    _name = 'contractor.report.retention.project.summary'
+    _inherit = ['contractor.report.drilldown.mixin']
+    _description = 'Project-Wise Retention & Cap Summary'
+    _auto = False
+    _order = 'net_retention_position desc, id desc'
+
+    project_id = fields.Many2one('project.project', string='Project Site', readonly=True)
+    partner_id = fields.Many2one('res.partner', string='Client', readonly=True)
+    revised_contract_value = fields.Monetary(string='Revised Contract Value', currency_field='currency_id', readonly=True)
+    retention_cap_pct = fields.Float(string='Retention Cap (%)', readonly=True)
+    retention_cap_limit = fields.Monetary(string='Retention Cap Limit', currency_field='currency_id', readonly=True)
+    toc_date = fields.Date(string='TOC Date', readonly=True)
+    next_dlp_expiry_date = fields.Date(string='Next DLP Expiry', readonly=True)
+    client_retention_gross = fields.Monetary(string='Client Retention Held', currency_field='currency_id', readonly=True)
+    client_retention_released = fields.Monetary(string='Client Released', currency_field='currency_id', readonly=True)
+    client_retention_remaining = fields.Monetary(string='Client Balance (AR)', currency_field='currency_id', readonly=True)
+    subcontractor_retention_gross = fields.Monetary(string='Subcon Retention Held', currency_field='currency_id', readonly=True)
+    subcontractor_retention_released = fields.Monetary(string='Subcon Released', currency_field='currency_id', readonly=True)
+    subcontractor_backcharge = fields.Monetary(string='Subcon Back-Charges', currency_field='currency_id', readonly=True)
+    subcontractor_retention_remaining = fields.Monetary(string='Subcon Balance (AP)', currency_field='currency_id', readonly=True)
+    net_retention_position = fields.Monetary(string='Net Retention (AR - AP)', currency_field='currency_id', readonly=True)
+    company_id = fields.Many2one('res.company', string='Company', readonly=True)
+    currency_id = fields.Many2one('res.currency', string='Currency', readonly=True)
+
+    @property
+    def _table_sql(self) -> SQL:
+        return SQL("""(
+            SELECT
+                p.id AS id,
+                p.id AS project_id,
+                p.partner_id AS partner_id,
+                COALESCE(p.revised_contract_value, 0.0) AS revised_contract_value,
+                COALESCE(p.retention_cap_pct, 0.0) AS retention_cap_pct,
+                ROUND(((COALESCE(p.revised_contract_value, 0.0) * COALESCE(p.retention_cap_pct, 0.0)) / 100.0)::numeric, 2) AS retention_cap_limit,
+                p.toc_date AS toc_date,
+                MIN(CASE WHEN r.state NOT IN ('released', 'cancelled') THEN r.dlp_expiry_date ELSE NULL END) AS next_dlp_expiry_date,
+                COALESCE(SUM(CASE WHEN r.retention_type = 'client_receivable' AND r.state != 'cancelled' THEN r.retention_amount ELSE 0.0 END), 0.0) AS client_retention_gross,
+                COALESCE(SUM(CASE WHEN r.retention_type = 'client_receivable' AND r.state != 'cancelled' THEN r.released_amount ELSE 0.0 END), 0.0) AS client_retention_released,
+                COALESCE(SUM(CASE WHEN r.retention_type = 'client_receivable' AND r.state NOT IN ('released', 'cancelled') THEN r.remaining_amount ELSE 0.0 END), 0.0) AS client_retention_remaining,
+                COALESCE(SUM(CASE WHEN r.retention_type = 'subcontractor_payable' AND r.state != 'cancelled' THEN r.retention_amount ELSE 0.0 END), 0.0) AS subcontractor_retention_gross,
+                COALESCE(SUM(CASE WHEN r.retention_type = 'subcontractor_payable' AND r.state != 'cancelled' THEN r.released_amount ELSE 0.0 END), 0.0) AS subcontractor_retention_released,
+                COALESCE(SUM(CASE WHEN r.retention_type = 'subcontractor_payable' AND r.state != 'cancelled' THEN r.backcharge_amount ELSE 0.0 END), 0.0) AS subcontractor_backcharge,
+                COALESCE(SUM(CASE WHEN r.retention_type = 'subcontractor_payable' AND r.state NOT IN ('released', 'cancelled') THEN r.remaining_amount ELSE 0.0 END), 0.0) AS subcontractor_retention_remaining,
+                COALESCE(SUM(
+                    CASE
+                        WHEN r.state IN ('released', 'cancelled') THEN 0.0
+                        WHEN r.retention_type = 'client_receivable' THEN r.remaining_amount
+                        ELSE -r.remaining_amount
+                    END
+                ), 0.0) AS net_retention_position,
+                p.company_id AS company_id,
+                rc.currency_id AS currency_id
+            FROM project_project p
+            JOIN contractor_retention_register r ON r.project_id = p.id
+            LEFT JOIN res_company rc ON rc.id = p.company_id
+            GROUP BY p.id, p.partner_id, p.revised_contract_value, p.retention_cap_pct, p.toc_date, p.company_id, rc.currency_id
+        )""")
+
+
+# -------------------------------------------------------------------------
+# 70. Retention Sub-Ledger vs. GL Reconciliation Audit Report
+# -------------------------------------------------------------------------
+class ContractorReportRetentionGLReconciliation(models.Model):
+    _name = 'contractor.report.retention.gl.reconciliation'
+    _inherit = ['contractor.report.drilldown.mixin']
+    _description = 'Retention Sub-Ledger vs. GL Reconciliation Audit'
+    _auto = False
+    _order = 'variance_amount desc, id desc'
+
+    project_id = fields.Many2one('project.project', string='Project Site', readonly=True)
+    partner_id = fields.Many2one('res.partner', string='Commercial Partner', readonly=True)
+    retention_account_id = fields.Many2one('account.account', string='Retention GL Account', readonly=True)
+    retention_type = fields.Selection([
+        ('client_receivable', 'Client Retention Receivable (AR)'),
+        ('subcontractor_payable', 'Subcontractor Retention Payable (AP)'),
+    ], string='Classification', readonly=True)
+    subledger_balance = fields.Monetary(string='Register Balance Held', currency_field='currency_id', readonly=True)
+    gl_balance = fields.Monetary(string='Posted GL Net Balance', currency_field='currency_id', readonly=True)
+    variance_amount = fields.Monetary(string='Audit Variance (Register - GL)', currency_field='currency_id', readonly=True)
+    is_reconciled = fields.Boolean(string='Reconciled', readonly=True)
+    company_id = fields.Many2one('res.company', string='Company', readonly=True)
+    currency_id = fields.Many2one('res.currency', string='Currency', readonly=True)
+
+    @property
+    def _table_sql(self) -> SQL:
+        return SQL("""(
+            WITH subledger AS (
+                SELECT
+                    r.company_id AS company_id,
+                    r.project_id AS project_id,
+                    COALESCE(rp.commercial_partner_id, rp.id) AS commercial_partner_id,
+                    COALESCE(
+                        r.retention_account_id,
+                        CASE
+                            WHEN r.retention_type = 'client_receivable' THEN rc.default_client_retention_account_id
+                            ELSE rc.default_subcontractor_retention_account_id
+                        END
+                    ) AS retention_account_id,
+                    r.retention_type AS retention_type,
+                    ROUND(SUM(CASE WHEN r.state IN ('released', 'cancelled') THEN 0.0 ELSE COALESCE(r.remaining_amount, 0.0) END)::numeric, 2) AS subledger_balance,
+                    rc.currency_id AS currency_id
+                FROM contractor_retention_register r
+                LEFT JOIN res_company rc ON rc.id = r.company_id
+                LEFT JOIN res_partner rp ON rp.id = r.partner_id
+                WHERE r.state != 'cancelled'
+                GROUP BY
+                    r.company_id,
+                    r.project_id,
+                    COALESCE(rp.commercial_partner_id, rp.id),
+                    COALESCE(
+                        r.retention_account_id,
+                        CASE
+                            WHEN r.retention_type = 'client_receivable' THEN rc.default_client_retention_account_id
+                            ELSE rc.default_subcontractor_retention_account_id
+                        END
+                    ),
+                    r.retention_type,
+                    rc.currency_id
+            ),
+            gl_agg AS (
+                SELECT
+                    aml.company_id AS company_id,
+                    COALESCE(aml.project_id, am.project_id) AS project_id,
+                    aml.partner_id AS commercial_partner_id,
+                    aml.account_id AS retention_account_id,
+                    SUM(COALESCE(aml.debit, 0.0) - COALESCE(aml.credit, 0.0)) AS net_dr_cr
+                FROM account_move_line aml
+                JOIN account_move am ON am.id = aml.move_id
+                WHERE aml.parent_state = 'posted'
+                GROUP BY aml.company_id, COALESCE(aml.project_id, am.project_id), aml.partner_id, aml.account_id
+            )
+            SELECT
+                ROW_NUMBER() OVER (ORDER BY s.company_id, s.project_id, s.commercial_partner_id, s.retention_type, s.retention_account_id) AS id,
+                s.project_id AS project_id,
+                s.commercial_partner_id AS partner_id,
+                s.retention_account_id AS retention_account_id,
+                s.retention_type AS retention_type,
+                COALESCE(s.subledger_balance, 0.0) AS subledger_balance,
+                ROUND((
+                    CASE
+                        WHEN s.retention_type = 'client_receivable' THEN COALESCE(g.net_dr_cr, 0.0)
+                        ELSE -COALESCE(g.net_dr_cr, 0.0)
+                    END
+                )::numeric, 2) AS gl_balance,
+                ROUND((
+                    COALESCE(s.subledger_balance, 0.0) - (
+                        CASE
+                            WHEN s.retention_type = 'client_receivable' THEN COALESCE(g.net_dr_cr, 0.0)
+                            ELSE -COALESCE(g.net_dr_cr, 0.0)
+                        END
+                    )
+                )::numeric, 2) AS variance_amount,
+                CASE
+                    WHEN ABS(
+                        COALESCE(s.subledger_balance, 0.0) - (
+                            CASE
+                                WHEN s.retention_type = 'client_receivable' THEN COALESCE(g.net_dr_cr, 0.0)
+                                ELSE -COALESCE(g.net_dr_cr, 0.0)
+                            END
+                        )
+                    ) < 0.01 THEN TRUE
+                    ELSE FALSE
+                END AS is_reconciled,
+                s.company_id AS company_id,
+                s.currency_id AS currency_id
+            FROM subledger s
+            LEFT JOIN gl_agg g
+                ON g.company_id = s.company_id
+               AND g.project_id = s.project_id
+               AND g.commercial_partner_id = s.commercial_partner_id
+               AND g.retention_account_id = s.retention_account_id
         )""")
 
 

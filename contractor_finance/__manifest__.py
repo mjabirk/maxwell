@@ -65,6 +65,7 @@ Enterprise construction financial controls, treasury management, and statutory a
         'views/period_close_views.xml',
         'views/finance_ux_views.xml',
         'views/contractor_finance_menus.xml',
+        'report/retention_report_templates.xml',
     ],
     'installable': True,
     'application': False,
