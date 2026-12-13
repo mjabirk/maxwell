@@ -1233,8 +1233,15 @@ class AccountMoveRetentionExtension(models.Model):
                     "Cannot reset or cancel '%s' because Retention Register '%s' already has posted releases or back-charges."
                 ) % (move.name, reg.name))
 
-            if reg.withholding_move_id and reg.withholding_move_id.state == 'posted':
-                split_je = reg.withholding_move_id
+            split_moves = reg.withholding_move_id.filtered(lambda m: m.state == 'posted')
+            if not split_moves:
+                split_moves = self.env['account.move'].search([
+                    ('move_type', '=', 'entry'),
+                    ('state', '=', 'posted'),
+                    ('company_id', '=', move.company_id.id),
+                    ('ref', '=', f"Retention Split: {move.name}"),
+                ])
+            for split_je in split_moves:
                 split_je.line_ids.remove_move_reconcile()
                 rev_je = split_je._reverse_moves([{
                     'date': fields.Date.context_today(move),

@@ -263,6 +263,36 @@ class TestRetentionWorkflow(TransactionCase):
         self.assertIn('10,000.00', inv_text)
         self.assertIn('Net Payable / Due After Retention', inv_text)
         self.assertIn('90,000.00', inv_text)
+        self.assertIn('Amount In Words', inv_text)
+        self.assertIn('(Net Payable)', inv_text)
+
+        # 8b. Apply a partial payment against inv1 (10,000) -> residual becomes 80,000 and PDF shows balance due
+        bank_acc = self.env['account.account'].create({
+            'name': 'Test Bank Clearing',
+            'code': '101991',
+            'account_type': 'asset_cash',
+            'company_ids': [(4, self.company.id)],
+        })
+        pay_je = self.env['account.move'].create({
+            'journal_id': self.misc_journal.id,
+            'company_id': self.company.id,
+            'date': fields.Date.today(),
+            'move_type': 'entry',
+            'line_ids': [
+                (0, 0, {'name': 'Partial Receipt', 'account_id': bank_acc.id, 'debit': 10000.0, 'credit': 0.0, 'partner_id': self.client.id}),
+                (0, 0, {'name': 'AR Settlement', 'account_id': self.acc_ar.id, 'debit': 0.0, 'credit': 10000.0, 'partner_id': self.client.id}),
+            ],
+        })
+        pay_je.action_post()
+        self.env['contractor.retention.register']._reconcile_account_lines(inv1, pay_je, self.acc_ar, self.client)
+        self.assertAlmostEqual(inv1.amount_residual, 80000.0, places=2)
+
+        inv_paid_html, _ = self.env['ir.actions.report']._render_qweb_html('account.account_invoices', [inv1.id])
+        inv_paid_text = inv_paid_html.decode('utf-8') if isinstance(inv_paid_html, bytes) else str(inv_paid_html)
+        self.assertIn('Less: Payments / Credits Applied', inv_paid_text)
+        self.assertIn('Remaining Balance Due', inv_paid_text)
+        self.assertIn('80,000.00', inv_paid_text)
+        self.assertIn('(Balance Due)', inv_paid_text)
 
         ret_html, _ = self.env['ir.actions.report']._render_qweb_html('contractor_finance.action_report_retention_statement', [reg1.id])
         ret_text = ret_html.decode('utf-8') if isinstance(ret_html, bytes) else str(ret_html)

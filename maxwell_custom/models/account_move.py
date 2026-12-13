@@ -45,12 +45,53 @@ class AccountMove(models.Model):
             b64_data = base64.b64encode(f.read()).decode('ascii')
         return f'data:image/jpeg;base64,{b64_data}'
 
+    def _get_maxwell_invoice_totals(self):
+        """Return retention, payment, and actual residual breakdown for PDF totals rendering."""
+        self.ensure_one()
+        round_amt = self.currency_id.round if self.currency_id else (lambda val: round(val, 2))
+        has_ret = bool(
+            'has_retention' in self._fields
+            and self.has_retention
+            and (self.retention_amount or 0.0) > 0.005
+        )
+        ret_pct = (self.retention_pct or 0.0) if has_ret else 0.0
+        ret_amt = round_amt(self.retention_amount or 0.0) if has_ret else 0.0
+        gross_total = round_amt(self.amount_total or 0.0)
+        net_due = round_amt(max(0.0, gross_total - ret_amt))
+        residual = round_amt(self.amount_residual or 0.0) if self.state == 'posted' else net_due
+        paid_amt = round_amt(max(0.0, net_due - residual)) if self.state == 'posted' else 0.0
+        has_payments = bool(self.state == 'posted' and paid_amt > 0.005)
+        show_actual_residual = bool(
+            self.state == 'posted'
+            and (has_payments or (has_ret and abs(residual - net_due) > 0.005))
+        )
+        if self.state == 'posted' and has_payments and residual > 0.005:
+            words_amount = residual
+            words_suffix = 'Balance Due'
+        elif has_ret:
+            words_amount = net_due
+            words_suffix = 'Net Payable'
+        else:
+            words_amount = gross_total
+            words_suffix = ''
+        return {
+            'has_retention': has_ret,
+            'retention_pct': ret_pct,
+            'retention_amount': ret_amt,
+            'gross_total': gross_total,
+            'net_payable_after_retention': net_due,
+            'amount_residual': residual,
+            'paid_amount': paid_amt,
+            'has_payments': has_payments,
+            'show_actual_residual': show_actual_residual,
+            'words_amount': words_amount,
+            'words_suffix': words_suffix,
+        }
+
     def _get_maxwell_amount_in_words(self):
         self.ensure_one()
         if self.currency_id:
-            amount = self.amount_total
-            if 'has_retention' in self._fields and self.has_retention and self.retention_amount:
-                amount = max(0.0, (self.amount_total or 0.0) - (self.retention_amount or 0.0))
-            return self.currency_id.amount_to_text(amount)
+            totals = self._get_maxwell_invoice_totals()
+            return self.currency_id.amount_to_text(totals['words_amount'])
         return ''
 

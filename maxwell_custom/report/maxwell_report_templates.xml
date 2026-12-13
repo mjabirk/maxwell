@@ -216,10 +216,13 @@
             </table>
 
             <!-- 5. SUB TOTAL QAR & AMOUNT IN WORDS BOX -->
-            <t t-set="has_ret" t-value="doc_type == 'invoice' and 'has_retention' in doc_obj._fields and doc_obj.has_retention and doc_obj.retention_amount"/>
-            <t t-set="ret_amt" t-value="doc_obj.retention_amount if has_ret else 0.0"/>
-            <t t-set="net_due_after_ret" t-value="max(0.0, (doc_obj.amount_total or 0.0) - ret_amt)"/>
-            <t t-set="paid_amt" t-value="max(0.0, round(net_due_after_ret - (doc_obj.amount_residual or 0.0), 2)) if (has_ret and doc_obj.state == 'posted') else 0.0"/>
+            <t t-set="totals_info" t-value="doc_obj._get_maxwell_invoice_totals()"/>
+            <t t-set="has_ret" t-value="totals_info['has_retention']"/>
+            <t t-set="ret_amt" t-value="totals_info['retention_amount']"/>
+            <t t-set="net_due_after_ret" t-value="totals_info['net_payable_after_retention']"/>
+            <t t-set="paid_amt" t-value="totals_info['paid_amount']"/>
+            <t t-set="has_payments" t-value="totals_info['has_payments']"/>
+            <t t-set="show_actual_residual" t-value="totals_info['show_actual_residual']"/>
             <table class="o_ignore_layout_styling" style="width: 100%; border-collapse: collapse; border: 1px solid #000000; margin-bottom: 14px; font-family: 'Liberation Serif', 'Nimbus Roman', 'Times New Roman', Times, serif; font-size: 14px; color: #000000;">
                 <colgroup>
                     <col style="width: 85%;"/>
@@ -247,12 +250,12 @@
                             <span t-out="'Gross Certified Total' if has_ret else 'Total'"/> <span t-out="doc_obj.currency_id.name or 'QAR'"/>
                         </td>
                         <td style="border: 1px solid #000000 !important; padding: 4px 6px; text-align: right; font-weight: bold;">
-                            <span t-out="doc_obj.amount_total" t-options='{"widget": "float", "precision": 2}'/>
+                            <span t-out="totals_info['gross_total']" t-options='{"widget": "float", "precision": 2}'/>
                         </td>
                     </tr>
                     <tr t-if="has_ret" style="background-color: #ffffff; height: 24px; border: 0 none !important;">
                         <td style="border: 1px solid #000000 !important; padding: 4px 10px; text-align: right;">
-                            Less: Retention Withheld (<span t-out="f'{(doc_obj.retention_pct or 0.0):.2f}%'"/>) <span t-out="doc_obj.currency_id.name or 'QAR'"/>
+                            Less: Retention Withheld (<span t-out="'%.2f' % totals_info['retention_pct']"/>%) <span t-out="doc_obj.currency_id.name or 'QAR'"/>
                         </td>
                         <td style="border: 1px solid #000000 !important; padding: 4px 6px; text-align: right;">
                             -<span t-out="ret_amt" t-options='{"widget": "float", "precision": 2}'/>
@@ -266,25 +269,25 @@
                             <span t-out="net_due_after_ret" t-options='{"widget": "float", "precision": 2}'/>
                         </td>
                     </tr>
-                    <tr t-if="paid_amt &gt; 0.005" style="background-color: #ffffff; height: 24px; border: 0 none !important;">
+                    <tr t-if="has_payments" style="background-color: #ffffff; height: 24px; border: 0 none !important;">
                         <td style="border: 1px solid #000000 !important; padding: 4px 10px; text-align: right;">
-                            Less: Payments Applied <span t-out="doc_obj.currency_id.name or 'QAR'"/>
+                            Less: Payments / Credits Applied <span t-out="doc_obj.currency_id.name or 'QAR'"/>
                         </td>
                         <td style="border: 1px solid #000000 !important; padding: 4px 6px; text-align: right;">
                             -<span t-out="paid_amt" t-options='{"widget": "float", "precision": 2}'/>
                         </td>
                     </tr>
-                    <tr t-if="paid_amt &gt; 0.005" style="background-color: #ffffff; height: 24px; border: 0 none !important;">
+                    <tr t-if="show_actual_residual" style="background-color: #f5f5f5; height: 24px; border: 0 none !important;">
                         <td style="border: 1px solid #000000 !important; padding: 4px 10px; text-align: right; font-weight: bold;">
                             Remaining Balance Due <span t-out="doc_obj.currency_id.name or 'QAR'"/>
                         </td>
                         <td style="border: 1px solid #000000 !important; padding: 4px 6px; text-align: right; font-weight: bold;">
-                            <span t-out="doc_obj.amount_residual" t-options='{"widget": "float", "precision": 2}'/>
+                            <span t-out="totals_info['amount_residual']" t-options='{"widget": "float", "precision": 2}'/>
                         </td>
                     </tr>
                     <tr style="background-color: #e8e8e8; height: 24px; border: 0 none !important;">
                         <td style="border: 1px solid #000000 !important; background-color: #e8e8e8; padding: 4px 8px; text-align: left;">
-                            <span style="font-weight: bold;">Amount In Words<span t-if="has_ret"> (Net Payable)</span>: </span>
+                            <span style="font-weight: bold;">Amount In Words<t t-if="totals_info['words_suffix']"> (<t t-out="totals_info['words_suffix']"/>)</t>: </span>
                             <span t-out="doc_obj._get_maxwell_amount_in_words()"/>
                         </td>
                         <td style="border: 1px solid #000000 !important; background-color: #e8e8e8; padding: 4px 6px; text-align: right; font-weight: bold;">

@@ -45,6 +45,25 @@ class SaleOrder(models.Model):
             b64_data = base64.b64encode(f.read()).decode('ascii')
         return f'data:image/jpeg;base64,{b64_data}'
 
+    def _get_maxwell_invoice_totals(self):
+        """Uniform totals helper matching account.move for shared QWeb layout rendering."""
+        self.ensure_one()
+        round_amt = self.currency_id.round if self.currency_id else (lambda val: round(val, 2))
+        gross_total = round_amt(self.amount_total or 0.0)
+        return {
+            'has_retention': False,
+            'retention_pct': 0.0,
+            'retention_amount': 0.0,
+            'gross_total': gross_total,
+            'net_payable_after_retention': gross_total,
+            'amount_residual': gross_total,
+            'paid_amount': 0.0,
+            'has_payments': False,
+            'show_actual_residual': False,
+            'words_amount': gross_total,
+            'words_suffix': '',
+        }
+
     def _get_maxwell_amount_in_words(self):
         self.ensure_one()
         if self.currency_id:
