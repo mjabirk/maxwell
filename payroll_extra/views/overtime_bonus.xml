@@ -96,10 +96,7 @@
                 <field name="type_id" widget="selection" readonly="state != 'draft'"/>
                 <field name="type" column_invisible="1" readonly="state != 'draft'"/>
                 <field name="duration" widget="float_time" readonly="state != 'draft' or type != 'overtime'" string="Duration"/>
-                <field name="amount" readonly="state != 'draft' or type == 'overtime'" />
-                <button name="button_approve" type="object" string="Approve" class="btn-success" invisible="state in ('approved', 'rejected')" groups="payroll_extra.group_benefit_manager"/>
-                <button name="button_reject" type="object" string="Reject" class="btn-danger" invisible="state in ('approved', 'rejected')" groups="payroll_extra.group_benefit_manager"/>
-                <field name="state" />
+                <field name="amount" readonly="state != 'draft' or type == 'overtime'" /><field name="state" />
                 <button name="set_to_draft" type="object" string="Set to Draft" class="btn-warning" invisible="state in ('draft',)" groups="payroll_extra.group_benefit_manager"/>
                 <field name="create_uid" />
                 <button name="action_open_wizard" type="object" icon="fa-external-link" class="oe_edit_only" title="Open Overtime" />
@@ -107,6 +104,9 @@
                 <field name="job_id" groups="payroll_extra.group_benefit_manager"/>
                 <field name="ratio" readonly="1" groups="payroll_extra.group_benefit_manager"/>
                 <field name="ot_amount" groups="payroll_extra.group_benefit_manager"/>
+                <button name="button_approve" type="object" string="Approve" class="btn-success" invisible="state in ('approved', 'rejected')" groups="payroll_extra.group_benefit_manager"/>
+                <button name="button_reject" type="object" string="Reject" class="btn-danger" invisible="state in ('approved', 'rejected')" groups="payroll_extra.group_benefit_manager"/>
+                
              </list>
           </field>
        </record>
