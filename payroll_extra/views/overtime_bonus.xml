@@ -14,6 +14,7 @@
                          <field name="name" />
                          <field name="rate" invisible="type in ['wage', 'manual', 'deduction']" />
                          <field name="type" />
+                         <field name="ratio" />
                       </group>
                       <group/>
                    </group>
@@ -31,6 +32,7 @@
                 <field name="name" />
                 <field name="type" />
                 <field name="rate" />
+                <field name="ratio" />
              </list>
           </field>
        </record>
@@ -61,6 +63,7 @@
                          <field name="type_id" widget="selection" readonly="state != 'draft'"/>
                          <field name="duration" widget="float_time" readonly="state != 'draft' or type != 'overtime'" string="Duration"/>
                          <field name="amount" widget="monetary" options="{'currency_field': 'company_currency_id'}" readonly="state != 'draft' or type == 'overtime'" />
+                         <field name="ratio" readonly="1" groups="payroll_extra.group_benefit_manager"/>
                          <field name="state" />
                          <br/>
                          <field name="notes" nolabel="1" colspan="4"/>
@@ -102,6 +105,7 @@
                 <button name="action_open_wizard" type="object" icon="fa-external-link" class="oe_edit_only" title="Open Overtime" />
                 <field name="department_id" groups="payroll_extra.group_benefit_manager"/>
                 <field name="job_id" groups="payroll_extra.group_benefit_manager"/>
+                <field name="ratio" readonly="1" groups="payroll_extra.group_benefit_manager"/>
                 <field name="ot_amount" groups="payroll_extra.group_benefit_manager"/>
              </list>
           </field>

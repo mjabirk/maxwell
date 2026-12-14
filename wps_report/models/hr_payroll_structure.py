@@ -215,7 +215,7 @@ overtime_lines = employee.overtime_line_ids.search([
 ]) if 'overtime_line_ids' in employee._fields else []
 tot_hours = 0
 for ot in overtime_lines:
-    tot_hours += ot.duration
+    tot_hours += ot.duration * (ot.type_id.ratio if ot.type_id else 0.0)
 
 result = bool(worked_days.get("OT") or (inputs.get("OT") and inputs["OT"].amount) or tot_hours)""",
             appears_on_payslip='non_zero',
@@ -239,7 +239,7 @@ if not localdict.get('_ot_ob_applied'):
         ('state', '=', 'approved'),
     ]) if 'overtime_line_ids' in employee._fields else []
     for ot in overtime_lines:
-        tot_hours += ot.duration
+        tot_hours += ot.duration * (ot.type_id.ratio if ot.type_id else 0.0)
     if worked_days.get("OT"):
         for wd in worked_days["OT"]:
             ot_hours += wd.number_of_hours
@@ -547,7 +547,7 @@ if not localdict.get('_ded_ob_applied'):
     ]) if 'overtime_line_ids' in employee._fields else []
     for ot in overtime_line_ids:
         result += -1 * ot.ot_amount
-        reason += f'{ot.name}: {ot.amount} {payslip.currency_id.symbol}. '
+        reason += f'{ot.name}: {round(-1 * ot.ot_amount, 2)} {payslip.currency_id.symbol}. '
     result = round(result)
 result_name = reason
 if inputs.get("DED"):

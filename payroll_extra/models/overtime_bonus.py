@@ -15,6 +15,7 @@ class OvertimeBonusType(models.Model):
 
     name = fields.Char(string='Name')
     rate = fields.Float(string="Rate")
+    ratio = fields.Float(string="Ratio", default=1.0)
     type = fields.Selection([
         ('manual', 'Manual'),
         ('wage', 'Wage'),
@@ -52,6 +53,7 @@ class OvertimeBonus(models.Model):
                                     store=True)
     job_id = fields.Many2one('hr.job', string="Job", related='employee_id.job_id', store=True)
     ot_amount = fields.Float(string="OT Amount", compute='_compute_amount', store=True)
+    ratio = fields.Float(string="Ratio", related='type_id.ratio', readonly=True, store=True)
     type_id = fields.Many2one('overtime.bonus.type', string='Type', required=True)
     notes = fields.Text(string="Notes", readonly=False)
 
@@ -89,22 +91,23 @@ class OvertimeBonus(models.Model):
         if self.type_id:
             self.type = self._resolve_category_from_type_id(self.type_id)
 
-    @api.depends('employee_id', 'employee_id.version_id.wage', 'amount', 'duration', 'type', 'type_id', 'type_id.rate')
+    @api.depends('employee_id', 'employee_id.version_id.wage', 'amount', 'duration', 'type', 'type_id', 'type_id.rate', 'type_id.ratio')
     def _compute_amount(self):
         DAYS_PER_MONTH = 365.0 / 12
         WORKING_TIME = 8
         for rec in self:
             employee_sudo = rec.sudo().employee_id
             version_sudo = (employee_sudo.version_id or employee_sudo.current_version_id) if employee_sudo else False
+            ratio = rec.type_id.ratio if rec.type_id else 1.0
 
             if rec.type == 'overtime' and version_sudo:
-                rec.ot_amount = version_sudo.wage / DAYS_PER_MONTH / WORKING_TIME * rec.duration
+                rec.ot_amount = (version_sudo.wage / DAYS_PER_MONTH / WORKING_TIME * rec.duration) * ratio
             elif rec.type == 'bonus':
-                rec.ot_amount = rec.amount
+                rec.ot_amount = rec.amount * ratio
             elif rec.type == 'productivity':
-                rec.ot_amount = rec.amount * rec.type_id.rate
+                rec.ot_amount = (rec.amount * rec.type_id.rate) * ratio
             elif rec.type == 'deduction':
-                rec.ot_amount = -1.0 * rec.amount
+                rec.ot_amount = -1.0 * rec.amount * ratio
             else:
                 rec.ot_amount = 0.0
 

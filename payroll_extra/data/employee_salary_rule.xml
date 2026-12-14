@@ -16,7 +16,7 @@ date_to_end = f"{payslip.date_to} 23:59:59" if payslip.date_to else False
 overtime_line_ids = employee.overtime_line_ids.search([('employee_id', '=', employee.id), ('date_from', '&gt;=', payslip.date_from), ('date_from', '&lt;=', date_to_end), ('type', '=', 'overtime'), ('state', '=', 'approved')]) if 'overtime_line_ids' in employee._fields else []
 tot_hours = 0
 for ot in overtime_line_ids:
-    tot_hours += ot.duration
+    tot_hours += ot.duration * (ot.type_id.ratio if ot.type_id else 0.0)
 ot_hours = sum(wd.number_of_hours for wd in worked_days['OT']) if worked_days.get('OT') else 0
 in_ot = inputs['OT'].amount if inputs.get('OT') else 0
 result = round(ot_hours * rate + in_ot + tot_hours * rate)</field>

@@ -358,15 +358,19 @@ class TestBatch2AccountingWpsFixes(TransactionCase):
     def test_04_wps_allowances_and_payroll_extra_fixes(self):
         """WPS SIF includes ALW-category allowances & skips missing bank accounts; overtime.bonus multi-reject & same-day multi-type."""
         # 1. Payroll Extra tests
-        bt_prod = self.env['overtime.bonus.type'].create({'name': 'Units Bonus', 'type': 'fixed', 'rate': 10.0})
+        bt_prod = self.env['overtime.bonus.type'].create({'name': 'Units Bonus', 'type': 'fixed', 'rate': 10.0, 'ratio': 2.0})
         bt_manual = self.env['overtime.bonus.type'].create({'name': 'Spot Bonus', 'type': 'manual', 'rate': 0.0})
-        bt_ot = self.env['overtime.bonus.type'].create({'name': 'Site OT', 'type': 'wage', 'rate': 0.0})
+        bt_ot = self.env['overtime.bonus.type'].create({'name': 'Site OT', 'type': 'wage', 'rate': 0.0, 'ratio': 1.5})
+        bt_ded = self.env['overtime.bonus.type'].create({'name': 'Penalty Ded', 'type': 'deduction', 'rate': 0.0, 'ratio': 0.5})
+        self.assertEqual(bt_manual.ratio, 0.0)
 
         emp = self.env['hr.employee'].create({
             'name': 'B2 Overtime Staff',
             'company_id': self.company.id,
             'identification_id': '29012345678',
         })
+        emp_version = emp.version_id or emp.current_version_id or self.env['hr.version'].create({'employee_id': emp.id, 'wage': 3650.0})
+        emp_version.wage = 3650.0
         now = fields.Datetime.now()
         ob_prod = self.env['overtime.bonus'].create({
             'name': 'Slab Units',
@@ -376,9 +380,12 @@ class TestBatch2AccountingWpsFixes(TransactionCase):
             'amount': 5.0,
             'notes': 'Editable note',
         })
-        self.assertAlmostEqual(ob_prod.ot_amount, 50.0, places=2)
-        bt_prod.rate = 20.0
+        self.assertAlmostEqual(ob_prod.ratio, 2.0, places=2)
         self.assertAlmostEqual(ob_prod.ot_amount, 100.0, places=2)
+        bt_prod.rate = 20.0
+        self.assertAlmostEqual(ob_prod.ot_amount, 200.0, places=2)
+        bt_prod.ratio = 1.5
+        self.assertAlmostEqual(ob_prod.ot_amount, 150.0, places=2)
 
         # Same day, different benefit categories allowed
         ob_bonus = self.env['overtime.bonus'].create({
@@ -388,6 +395,10 @@ class TestBatch2AccountingWpsFixes(TransactionCase):
             'type_id': bt_manual.id,
             'amount': 300.0,
         })
+        self.assertAlmostEqual(ob_bonus.ot_amount, 0.0, places=2)
+        bt_manual.ratio = 0.5
+        self.assertAlmostEqual(ob_bonus.ot_amount, 150.0, places=2)
+
         ob_ot = self.env['overtime.bonus'].create({
             'name': 'Weekend Pour OT',
             'employee_id': emp.id,
@@ -395,6 +406,16 @@ class TestBatch2AccountingWpsFixes(TransactionCase):
             'type_id': bt_ot.id,
             'duration': 4.0,
         })
+        self.assertAlmostEqual(ob_ot.ot_amount, 90.0, places=2)
+
+        ob_ded = self.env['overtime.bonus'].create({
+            'name': 'Tool Damage Ded',
+            'employee_id': emp.id,
+            'date_from': now,
+            'type_id': bt_ded.id,
+            'amount': 200.0,
+        })
+        self.assertAlmostEqual(ob_ded.ot_amount, -100.0, places=2)
         # Multi-record reject runs cleanly without singleton ValueError
         (ob_bonus | ob_ot).with_user(self.user_ben_mgr).button_reject()
         self.assertEqual(ob_bonus.state, 'rejected')
