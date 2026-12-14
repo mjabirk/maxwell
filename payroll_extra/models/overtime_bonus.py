@@ -38,7 +38,7 @@ class OvertimeBonus(models.Model):
         ('bonus', 'Bonus'),
         ('productivity', 'Productivity'),
         ('deduction', 'Deduction'),
-    ], 'Type Category', default='overtime', readonly=False)
+    ], 'Type Category', compute='_compute_type', store=True, default='overtime', readonly=False)
     company_currency_id = fields.Many2one('res.currency', string="Report Company Currency",
                                           related='company_id.currency_id', readonly=True, tracking=True)
     duration = fields.Float(string="Duration", tracking=True)
@@ -73,6 +73,11 @@ class OvertimeBonus(models.Model):
             'deduction': 'deduction',
         }
         return mapping.get(bonus_type.type, 'overtime')
+
+    @api.depends('type_id', 'type_id.type')
+    def _compute_type(self):
+        for rec in self:
+            rec.type = self._resolve_category_from_type_id(rec.type_id)
 
     @api.model_create_multi
     def create(self, vals_list):
