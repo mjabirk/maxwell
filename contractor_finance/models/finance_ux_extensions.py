@@ -97,15 +97,27 @@ class AccountMoveLineThreeWayMatchUx(models.Model):
             po_price = po_line.price_unit or 0.0
             grn_qty = po_line.qty_received or 0.0
             inv_qty = line.quantity or 0.0
+            if line.product_uom_id and po_line.uom_id and line.product_uom_id != po_line.uom_id:
+                inv_qty = line.product_uom_id._compute_quantity(inv_qty, po_line.uom_id)
+            prior_billed_qty = 0.0
+            for prev_line in po_line.invoice_lines.filtered(
+                lambda il: il.move_id != line.move_id and il.move_id.state == 'posted' and il.move_id.move_type in ('in_invoice', 'in_refund')
+            ):
+                prev_qty = prev_line.quantity
+                if prev_line.product_uom_id and po_line.uom_id and prev_line.product_uom_id != po_line.uom_id:
+                    prev_qty = prev_line.product_uom_id._compute_quantity(prev_qty, po_line.uom_id)
+                prior_billed_qty += prev_qty if prev_line.move_id.move_type == 'in_invoice' else -prev_qty
+
+            cum_inv_qty = prior_billed_qty + inv_qty
             inv_price = line.price_unit or 0.0
 
             tol_pct = ((line.company_id or self.env.company).over_delivery_tolerance_pct or 0.0) / 100.0
             max_allowed_qty = grn_qty * (1.0 + tol_pct)
             max_allowed_price = po_price * 1.001
 
-            qty_var = inv_qty - grn_qty
+            qty_var = cum_inv_qty - grn_qty
             price_var = inv_price - po_price
-            qty_bad = inv_qty > (max_allowed_qty + 1e-4)
+            qty_bad = cum_inv_qty > (max_allowed_qty + 1e-4)
             price_bad = inv_price > (max_allowed_price + 1e-4)
 
             if qty_bad and price_bad:
@@ -134,14 +146,14 @@ class ContractorPeriodCloseUx(models.Model):
         cid = self.company_id.id
         specs = {
             'gate_bank_recs_approved': (
-                _('Bank Reconciliations Requiring Approval'),
+                _('Bank Reconciliations Requiring Approval or Out of Balance'),
                 'contractor.bank.reconciliation',
-                [('company_id', '=', cid), ('statement_date', '>=', self.date_start), ('statement_date', '<=', self.date_end), ('state', '!=', 'approved')],
+                [('company_id', '=', cid), ('statement_date', '>=', self.date_start), ('statement_date', '<=', self.date_end), '|', ('state', '!=', 'approved'), ('is_balanced', '=', False)],
             ),
             'gate_ap_bills_accruals_cleared': (
                 _('AP Bills on 3-Way Match Hold'),
                 'account.move',
-                [('company_id', '=', cid), ('move_type', '=', 'in_invoice'), ('invoice_date', '<=', self.date_end), ('is_match_hold', '=', True)],
+                [('company_id', '=', cid), ('move_type', '=', 'in_invoice'), ('state', '!=', 'cancel'), ('invoice_date', '<=', self.date_end), ('is_match_hold', '=', True)],
             ),
             'gate_hrms_payroll_eosb_verified': (
                 _('Unsettled Payroll Runs in Period'),
@@ -156,7 +168,7 @@ class ContractorPeriodCloseUx(models.Model):
             'gate_nca_depreciation_posted': (
                 _('Assets with Unposted Depreciation'),
                 'contractor.fixed.asset',
-                [('company_id', '=', cid), ('depreciation_line_ids.schedule_date', '<=', self.date_end), ('depreciation_line_ids.is_posted', '=', False)],
+                [('company_id', '=', cid), ('state', '=', 'running'), ('depreciation_line_ids.schedule_date', '<=', self.date_end), ('depreciation_line_ids.is_posted', '=', False)],
             ),
             'gate_provisions_reviewed': (
                 _('Unposted Accounting Provisions'),
@@ -166,7 +178,7 @@ class ContractorPeriodCloseUx(models.Model):
             'gate_poc_revenue_wip_posted': (
                 _('PoC WIP Schedules for Period'),
                 'contractor.project.wip.schedule',
-                [('company_id', '=', cid), ('period_date', '>=', self.date_start), ('period_date', '<=', self.date_end)],
+                [('company_id', '=', cid), ('period_date', '>=', self.date_start), ('period_date', '<=', self.date_end), ('state', '=', 'posted')],
             ),
             'gate_retention_register_reviewed': (
                 _('Expired DLP Retentions Pending Review'),
@@ -176,13 +188,14 @@ class ContractorPeriodCloseUx(models.Model):
             'gate_rpt_partner_accounts_reconciled': (
                 _('Unapproved Related Party Transactions'),
                 'account.move',
-                [('company_id', '=', cid), ('date', '<=', self.date_end), ('is_rpt_transaction', '=', True), ('rpt_manager_approved', '=', False)],
+                [('company_id', '=', cid), ('state', '!=', 'cancel'), ('date', '<=', self.date_end), ('is_rpt_transaction', '=', True), ('rpt_manager_approved', '=', False)],
             ),
         }
         if gate_key == 'gate_ap_bills_accruals_cleared':
             open_match = self.env['account.move'].search_count([
                 ('company_id', '=', cid),
                 ('move_type', '=', 'in_invoice'),
+                ('state', '!=', 'cancel'),
                 ('invoice_date', '<=', self.date_end),
                 ('is_match_hold', '=', True),
             ])
@@ -227,6 +240,7 @@ class ContractorPeriodCloseUx(models.Model):
         if gate_key == 'gate_rpt_partner_accounts_reconciled':
             unapproved_rpt = self.env['account.move'].search_count([
                 ('company_id', '=', cid),
+                ('state', '!=', 'cancel'),
                 ('date', '<=', self.date_end),
                 ('is_rpt_transaction', '=', True),
                 ('rpt_manager_approved', '=', False),

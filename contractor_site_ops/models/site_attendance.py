@@ -366,6 +366,11 @@ class ContractorSiteAttendanceLine(models.Model):
         required=True,
         ondelete='cascade',
     )
+    attendance_state = fields.Selection(
+        related='attendance_id.state',
+        string='Sheet Status',
+        readonly=True,
+    )
     project_id = fields.Many2one(
         'project.project',
         string='Project',
@@ -536,8 +541,8 @@ class ContractorSiteAttendanceLine(models.Model):
     def action_toggle_attendance_status(self):
         """One-tap toggle between Present and No-Show / Absent from Kanban card."""
         for line in self:
-            if line.attendance_id.state in ('pm_approved', 'declined'):
-                raise UserError(_("Cannot modify attendance after sheet is approved or declined."))
+            if line.attendance_id.state != 'draft':
+                raise UserError(_("Cannot modify attendance once the sheet has been submitted, approved, or declined."))
             if line.attendance_status in ('present', 'unscheduled_addition'):
                 line.write({
                     'attendance_status': 'no_show',
@@ -554,8 +559,8 @@ class ContractorSiteAttendanceLine(models.Model):
     def action_toggle_ot_verified(self):
         """One-tap toggle for Site Engineer OT verification on mobile Kanban card."""
         for line in self:
-            if line.attendance_id.state in ('pm_approved', 'declined'):
-                raise UserError(_("Cannot modify OT verification after sheet is approved or declined."))
+            if line.attendance_id.state != 'draft':
+                raise UserError(_("Cannot modify OT verification once the sheet has been submitted, approved, or declined."))
             line.se_ot_verified = not line.se_ot_verified
         return True
 

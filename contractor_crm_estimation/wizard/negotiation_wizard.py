@@ -67,11 +67,23 @@ class ContractorNegotiationWizard(models.TransientModel):
 
         order = self.order_id
 
+        if order.contractor_quote_state not in ('sent_to_client', 'under_negotiation'):
+            raise UserError(_(
+                "Sales Order %s must be in 'Sent to Client' or 'Under Client Negotiation' status to log a client negotiation."
+            ) % order.display_name)
         if order._is_post_conversion_locked():
             raise UserError(_(
                 "Sales Order %s is already confirmed or linked to an active Project / Master Budget. "
                 "Client negotiation revisions are not permitted post-conversion; please create a Variation Order (VO)."
             ) % order.display_name)
+
+        # Archive prior sent/negotiated version snapshot BEFORE modifying margins/lines
+        snapshot_reason = _("Client Negotiation: %s") % notes
+        order._create_version_snapshot(
+            reason=snapshot_reason,
+            editor_user=self.env.user,
+            move_attachments=True,
+        )
 
         # Update margins if requested in the wizard
         if self.update_margin:
@@ -87,21 +99,30 @@ class ContractorNegotiationWizard(models.TransientModel):
             wizard_order._compute_margin_values()
             wizard_order._sync_order_lines_from_estimation()
 
-        # Archive new version snapshot (e.g. v2, v3...)
-        snapshot_reason = _("Client Negotiation: %s") % notes
-        order._create_version_snapshot(
-            reason=snapshot_reason,
-            editor_user=self.env.user,
-            move_attachments=True,
-        )
-
-        # Route back to submitted for Manager re-approval
+        # Route back to submitted for Manager re-approval (reset prior approval/override/dispatch flags)
         order.write({
             'contractor_quote_state': 'submitted',
             'submitted_date': fields.Datetime.now(),
+            'approved_date': False,
+            'client_dispatch_datetime': False,
+            'margin_override_approved': False,
+            'margin_override_reason': False,
         })
         if order.lead_id:
             order.lead_id.contractor_state = 'negotiation'
+
+        for mgr in self.env['res.users']._get_contractor_group_users('contractor_core.group_contractor_manager', company=order.company_id):
+            self.env['mail.activity'].create({
+                'activity_type_id': self.env.ref('mail.mail_activity_data_todo').id,
+                'res_model_id': self.env['ir.model']._get_id('sale.order'),
+                'res_id': order.id,
+                'user_id': mgr.id,
+                'summary': f"Review Negotiated Estimate: {order.name} ({order.partner_id.name})",
+                'note': Markup(_("Negotiation logged for <b>%s</b>. Margin: %.2f%% | Proposed: %s.")) % (
+                    order.name, order.effective_margin_pct, order.proposed_quotation_value
+                ),
+                'date_deadline': fields.Date.context_today(order),
+            })
 
         # Bind new negotiation correspondence attachments to the active quotation
         self.client_message_ids.sudo().write({

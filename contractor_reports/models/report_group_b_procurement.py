@@ -49,7 +49,7 @@ class ContractorReportConsolidatedStock(models.Model):
             JOIN product_product pp ON pp.id = sq.product_id
             JOIN product_template pt ON pt.id = pp.product_tmpl_id
             JOIN stock_location sl ON sl.id = sq.location_id
-            LEFT JOIN stock_warehouse sw ON sw.lot_stock_id = sl.id OR sl.parent_path LIKE ('%%/' || sw.view_location_id || '/%%')
+            LEFT JOIN stock_warehouse sw ON sw.id = sl.warehouse_id
             LEFT JOIN res_company rc ON rc.id = sq.company_id
             WHERE sl.usage = 'internal'
         )""")
@@ -836,7 +836,7 @@ class ContractorReportEmergencyVendorConc(models.Model):
     def _table_sql(self) -> SQL:
         return SQL("""(
             SELECT
-                po.partner_id AS id,
+                ROW_NUMBER() OVER (ORDER BY po.company_id, po.partner_id, po.currency_id) AS id,
                 po.partner_id AS partner_id,
                 COUNT(po.id) AS order_count,
                 SUM(po.amount_total) AS total_emergency_spend,

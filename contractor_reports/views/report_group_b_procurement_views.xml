@@ -256,7 +256,6 @@
             <pivot string="Requisition Revision History &amp; Audit Log">
                 <field name="project_id" type="row"/>
                 <field name="version_number" type="col"/>
-                <field name="version_number" type="measure"/>
             </pivot>
         </field>
     </record>

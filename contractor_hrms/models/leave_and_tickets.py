@@ -322,7 +322,7 @@ class ContractorLeaveSalaryRequest(models.Model):
                 pay_pct = 0.0
                 calc_amt = 0.0
             else:
-                pay_pct = ltype.leave_pay_percentage if ltype.leave_pay_percentage else 100.0
+                pay_pct = 100.0 if (ltype.leave_pay_percentage is False or ltype.leave_pay_percentage is None) else ltype.leave_pay_percentage
                 entitlement = company.annual_leave_salary_days or 21.0
                 calc_amt = daily_rate * min(days, entitlement) * (pay_pct / 100.0)
 
@@ -331,8 +331,12 @@ class ContractorLeaveSalaryRequest(models.Model):
             req.pay_percentage = pay_pct
             req.daily_salary_rate = daily_rate
             req.leave_salary_amount = calc_amt
-            if not req.approved_amount:
-                req.approved_amount = calc_amt
+
+    @api.onchange('employee_id', 'leave_id')
+    def _onchange_sync_approved_amount(self):
+        for req in self:
+            if req.state == 'draft':
+                req.approved_amount = req.leave_salary_amount or 0.0
 
     @api.constrains('leave_id')
     def _check_duplicate_request(self):
@@ -351,10 +355,16 @@ class ContractorLeaveSalaryRequest(models.Model):
         for vals in vals_list:
             if vals.get('name', _('New LSR')) == _('New LSR'):
                 vals['name'] = self.env['ir.sequence'].next_by_code('contractor.leave.salary.request') or _('New LSR')
-        return super().create(vals_list)
+        records = super().create(vals_list)
+        for rec in records:
+            if not rec.approved_amount and rec.leave_salary_amount:
+                rec.approved_amount = rec.leave_salary_amount
+        return records
 
     def action_hr_prepare(self):
         self.ensure_one()
+        if self.state != 'draft':
+            raise UserError(_("Only Draft leave salary requests can be prepared by HR."))
         if not (self.env.su or self.env.user.has_group('contractor_core.group_contractor_hr_officer')):
             raise AccessError(_("Access Denied: Only HR Officers or Managers can prepare leave salary requests."))
         if self.leave_id.leave_salary_paid:
@@ -366,6 +376,8 @@ class ContractorLeaveSalaryRequest(models.Model):
 
     def action_accountant_approve(self):
         self.ensure_one()
+        if self.state != 'hr_prepared':
+            raise UserError(_("Leave salary request must be in HR Prepared state before Accountant verification."))
         if not (self.env.user.has_group('contractor_core.group_contractor_senior_accountant') or self.env.user.has_group('contractor_core.group_contractor_accountant')):
             raise UserError(_("Access Denied: Only a Senior Accountant can verify leave salary requests."))
         self.write({
@@ -431,30 +443,36 @@ class ContractorLeaveSalaryRequest(models.Model):
                 ('type', '=', 'general'),
                 ('company_id', '=', self.company_id.id),
             ], limit=1)
+            if not misc_journal:
+                raise UserError(_("No General Journal found for company '%s' to post leave salary advance.") % self.company_id.name)
             expense_acc = self.company_id.default_expense_account_id or self.env['account.account'].search([
                 ('internal_group', '=', 'expense'),
                 ('company_ids', 'in', self.company_id.ids),
             ], limit=1)
+            if not expense_acc:
+                raise UserError(_("Please configure a Default Expense Account for company '%s' before releasing leave salary.") % self.company_id.name)
             payable_acc = self.company_id.default_payroll_payable_account_id or self.env['account.account'].search([
                 ('account_type', 'in', ['liability_current', 'liability_payable']),
                 ('company_ids', 'in', self.company_id.ids),
-            ], limit=1) or expense_acc
+            ], limit=1)
+            if not payable_acc:
+                raise UserError(_("Please configure a Default Payroll Payable Liability Account for company '%s' before releasing leave salary.") % self.company_id.name)
 
             move = self.env['account.move'].create({
-                'journal_id': misc_journal.id if misc_journal else False,
+                'journal_id': misc_journal.id,
                 'date': fields.Date.context_today(self),
                 'ref': f"Leave Salary {self.name} - {self.employee_id.name}",
                 'move_type': 'entry',
                 'line_ids': [
                     (0, 0, {
                         'name': f"Leave Salary Advance: {self.employee_id.name}",
-                        'account_id': expense_acc.id if expense_acc else False,
+                        'account_id': expense_acc.id,
                         'debit': self.approved_amount,
                         'credit': 0.0,
                     }),
                     (0, 0, {
                         'name': f"Advance Payable: {self.employee_id.name}",
-                        'account_id': payable_acc.id if payable_acc else False,
+                        'account_id': payable_acc.id,
                         'debit': 0.0,
                         'credit': self.approved_amount,
                     }),
@@ -621,6 +639,8 @@ class ContractorTicketAllowanceRequest(models.Model):
 
     def action_hr_prepare(self):
         self.ensure_one()
+        if self.state != 'draft':
+            raise UserError(_("Only Draft ticket allowance requests can be prepared by HR."))
         if not (self.env.su or self.env.user.has_group('contractor_core.group_contractor_hr_officer')):
             raise AccessError(_("Access Denied: Only HR Officers or Managers can prepare ticket allowance requests."))
         if self.is_early_release:
@@ -637,6 +657,8 @@ class ContractorTicketAllowanceRequest(models.Model):
 
     def action_accountant_approve(self):
         self.ensure_one()
+        if self.state != 'hr_prepared':
+            raise UserError(_("Ticket allowance request must be in HR Prepared state before Accountant verification."))
         if not (self.env.user.has_group('contractor_core.group_contractor_senior_accountant') or self.env.user.has_group('contractor_core.group_contractor_accountant')):
             raise UserError(_("Access Denied: Only a Senior Accountant can verify ticket allowances."))
         self.write({
@@ -700,30 +722,36 @@ class ContractorTicketAllowanceRequest(models.Model):
             ('type', '=', 'general'),
             ('company_id', '=', self.company_id.id),
         ], limit=1)
+        if not misc_journal:
+            raise UserError(_("No General Journal found for company '%s' to post ticket allowance.") % self.company_id.name)
         expense_acc = self.company_id.default_expense_account_id or self.env['account.account'].search([
             ('internal_group', '=', 'expense'),
             ('company_ids', 'in', self.company_id.ids),
         ], limit=1)
+        if not expense_acc:
+            raise UserError(_("Please configure a Default Expense Account for company '%s' before releasing ticket allowance.") % self.company_id.name)
         payable_acc = self.company_id.default_payroll_payable_account_id or self.env['account.account'].search([
             ('account_type', 'in', ['liability_current', 'liability_payable']),
             ('company_ids', 'in', self.company_id.ids),
-        ], limit=1) or expense_acc
+        ], limit=1)
+        if not payable_acc:
+            raise UserError(_("Please configure a Default Payroll Payable Liability Account for company '%s' before releasing ticket allowance.") % self.company_id.name)
 
         move = self.env['account.move'].create({
-            'journal_id': misc_journal.id if misc_journal else False,
+            'journal_id': misc_journal.id,
             'date': self.request_date,
             'ref': f"Ticket Allowance {self.name} - {self.employee_id.name}",
             'move_type': 'entry',
             'line_ids': [
                 (0, 0, {
                     'name': f"Air Ticket Allowance: {self.employee_id.name}",
-                    'account_id': expense_acc.id if expense_acc else False,
+                    'account_id': expense_acc.id,
                     'debit': self.allowance_amount,
                     'credit': 0.0,
                 }),
                 (0, 0, {
                     'name': f"Ticket Allowance Payable: {self.employee_id.name}",
-                    'account_id': payable_acc.id if payable_acc else False,
+                    'account_id': payable_acc.id,
                     'debit': 0.0,
                     'credit': self.allowance_amount,
                 }),

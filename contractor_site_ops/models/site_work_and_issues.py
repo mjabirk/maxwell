@@ -93,6 +93,7 @@ class ContractorSiteWorkLog(models.Model):
         string='Agreed Contract Unit Rate',
         currency_field='currency_id',
         required=True,
+        default=0.0,
         tracking=True,
         help='Contractually agreed unit cost rate for this trade package.',
     )
@@ -180,6 +181,8 @@ class ContractorSiteWorkLog(models.Model):
         self._ensure_state(('draft', 'submitted'), _("certify work log"))
         if not self.env.user.has_group('contractor_core.group_contractor_project_manager'):
             raise UserError(_("Access Denied: Only a Contractor Project Manager can certify subcontractor work logs."))
+        if self.crew_type == 'subcontractor' and (self.agreed_unit_rate or 0.0) <= 0.0:
+            raise UserError(_("Please enter Agreed Contract Unit Rate (> 0) before certifying a Subcontractor work log."))
 
         self.with_context(bypass_state_lock=True).write({
             'state': 'pm_certified',
@@ -329,6 +332,14 @@ class ContractorSiteIssue(models.Model):
                 issue._escalate_critical_safety_alert()
 
         return records
+
+    def write(self, vals):
+        res = super().write(vals)
+        if vals.get('severity') == 'material_safety_critical':
+            for issue in self:
+                if issue.state == 'open':
+                    issue._escalate_critical_safety_alert()
+        return res
 
     def _escalate_critical_safety_alert(self):
         """Immediately dispatches high-priority alert activity to Project Manager and Contractor Managers."""

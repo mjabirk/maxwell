@@ -126,6 +126,9 @@ class PurchaseOrder(models.Model):
         2. Managing Director approval check if threshold exceeded.
         3. Project budget overrun check (skipped for Central Store Replenishment without project_id).
         """
+        # Accumulate batch budget impact across all orders in self per (project_id, cost_head)
+        batch_budget_requests = {}
+        seen_mr_offsets = set()
         for order in self:
             is_central = bool(getattr(order, 'is_central_stock_purchase', False))
             is_emergency = bool(getattr(order, 'is_emergency_purchase', False))
@@ -203,43 +206,58 @@ class PurchaseOrder(models.Model):
                         'md_approval_date': fields.Datetime.now(),
                     })
                 else:
-                    order.action_request_md_approval()
                     raise UserError(_(
                         "Executive Threshold Hard-Stop:\n\n"
                         "PO '%s' value (%s %.2f) meets or exceeds the PO MD Approval Threshold (%s %.2f).\n"
-                        "Managing Director sign-off is mandatory before this order can be confirmed."
+                        "Please click 'Request MD Approval' first; Managing Director sign-off is mandatory before confirmation."
                     ) % (
                         order.name, order.currency_id.symbol or '', order.amount_total,
                         order.currency_id.symbol or '', order.company_id.po_md_approval_threshold or 50000.0
                     ))
 
-            # 3. Budget Check (avoid double-counting commitment already reserved by source MR)
+            # 3. Accumulate Budget Request (untaxed, post-discount, company currency, avoiding duplicate MR offsets)
             if order.project_id and not is_central:
+                company = order.company_id or self.env.company
+                comp_curr = company.currency_id
+                po_curr = order.currency_id
+                conv_date = order.date_order or fields.Date.today()
                 head_totals = {}
                 for pl in order.order_line.filtered(lambda l: not l.display_type):
                     head = pl.cost_head or order.cost_head or 'material'
-                    head_totals[head] = head_totals.get(head, 0.0) + (pl.price_total or pl.price_subtotal or 0.0)
+                    amt = pl.price_subtotal or 0.0
+                    if po_curr and comp_curr and po_curr != comp_curr:
+                        amt = po_curr._convert(amt, comp_curr, company, conv_date)
+                    head_totals[head] = head_totals.get(head, 0.0) + amt
                 if not head_totals:
-                    head_totals[order.cost_head or 'material'] = order.amount_total or 0.0
+                    amt = order.amount_untaxed or order.amount_total or 0.0
+                    if po_curr and comp_curr and po_curr != comp_curr:
+                        amt = po_curr._convert(amt, comp_curr, company, conv_date)
+                    head_totals[order.cost_head or 'material'] = amt
 
                 mr_offset_remaining = 0.0
-                if order.requisition_id and order.requisition_id.state in ('approved', 'cs_in_progress', 'po_created'):
+                if order.requisition_id and order.requisition_id.id not in seen_mr_offsets and order.requisition_id.state in ('approved', 'cs_in_progress', 'po_created'):
                     has_prior_confirmed_po = any(
-                        p.id != order.id and p.state in ('purchase', 'done')
+                        p.id not in self.ids and p.state in ('purchase', 'done')
                         for p in order.requisition_id.purchase_order_ids
                     )
                     if not has_prior_confirmed_po:
                         mr_offset_remaining = order.requisition_id.total_estimated_amount or 0.0
+                        seen_mr_offsets.add(order.requisition_id.id)
 
                 for head, req_amt in head_totals.items():
                     if head == 'material' and mr_offset_remaining > 0.0:
                         req_amt = max(req_amt - mr_offset_remaining, 0.0)
                     if req_amt > 0:
-                        self.env['contractor.project.budget'].check_budget_availability(
-                            project_id=order.project_id.id,
-                            cost_head=head,
-                            requested_amount=req_amt,
-                        )
+                        key = (order.project_id.id, head)
+                        batch_budget_requests[key] = batch_budget_requests.get(key, 0.0) + req_amt
+
+        for (proj_id, head), total_req_amt in batch_budget_requests.items():
+            if total_req_amt > 0:
+                self.env['contractor.project.budget'].check_budget_availability(
+                    project_id=proj_id,
+                    cost_head=head,
+                    requested_amount=total_req_amt,
+                )
 
         res = super().button_confirm()
         project_ids = [p.id for p in self.mapped('project_id') if p]
@@ -638,15 +656,18 @@ class StockPicking(models.Model):
             mult = 1.0 + (tolerance / 100.0)
             rejection_notes = []
             for move in picking.move_ids:
-                if move.product_uom_qty > 0 and move.quantity > (move.product_uom_qty * mult):
+                rej_qty = move.rejected_qty or 0.0
+                if rej_qty < 0.0:
+                    raise UserError(_("Rejected quantity cannot be negative for product '%s'.") % move.product_id.display_name)
+                if picking.picking_type_code == 'incoming' and move.product_uom_qty > 0 and (move.quantity + rej_qty) > (move.product_uom_qty * mult):
                     if not picking.over_delivery_approved:
                         raise UserError(_(
                             "GRN Over-Delivery Hard-Stop Enforced:\n\n"
-                            "Product '%s' received quantity (%.2f) exceeds ordered quantity (%.2f) "
+                            "Product '%s' total delivered quantity (accepted %.2f + rejected %.2f) exceeds ordered quantity (%.2f) "
                             "beyond the allowable company tolerance (%.1f%%).\n\n"
                             "Receipt validation is blocked until authorized by a Contractor Manager."
-                        ) % (move.product_id.display_name, move.quantity, move.product_uom_qty, tolerance))
-                if move.rejected_qty and move.rejected_qty > 0:
+                        ) % (move.product_id.display_name, move.quantity, rej_qty, move.product_uom_qty, tolerance))
+                if rej_qty > 0:
                     if not (move.rejection_reason or '').strip():
                         raise UserError(_(
                             "GRN Rejection Hard-Stop:\n\n"
@@ -889,6 +910,8 @@ class ContractorLeftoverDisposition(models.Model):
 
     def action_submit(self):
         self.ensure_one()
+        if self.state != 'draft':
+            raise UserError(_("Only Draft leftover dispositions can be submitted."))
         if not self.line_ids:
             raise UserError(_("Please specify at least one surplus material item."))
 
@@ -923,6 +946,8 @@ class ContractorLeftoverDisposition(models.Model):
     def action_verify(self):
         """Physical/operational verification step (Storekeeper for Return/Write-Off; Receiving PM for Project Transfer)."""
         self.ensure_one()
+        if self.state != 'submitted':
+            raise UserError(_("Only Submitted leftover dispositions can be verified."))
         if not (
             self.env.su
             or self.env.user.has_group('contractor_core.group_contractor_storekeeper')
@@ -943,6 +968,8 @@ class ContractorLeftoverDisposition(models.Model):
 
     def action_manager_approve(self):
         self.ensure_one()
+        if self.state != 'verified':
+            raise UserError(_("Only Verified leftover dispositions can be approved by Manager."))
         is_pm_allowed = (
             self.disposition_type == 'return_to_store'
             and self.env.user.has_group('contractor_core.group_contractor_project_manager')
@@ -970,6 +997,8 @@ class ContractorLeftoverDisposition(models.Model):
 
     def action_md_approve(self):
         self.ensure_one()
+        if self.state not in ('verified', 'approved'):
+            raise UserError(_("Leftover disposition must be Verified before Managing Director approval."))
         if not self.env.user.has_group('contractor_core.group_contractor_md'):
             raise UserError(_("Access Denied: Only the Managing Director can approve high-value write-offs."))
         self.write({
@@ -1096,7 +1125,26 @@ class ContractorLeftoverDisposition(models.Model):
         source_location = self.env['stock.location'].search([
             ('usage', '=', 'internal'),
             ('project_id', '=', self.project_id.id),
-        ], limit=1) or dest_location
+        ], limit=1)
+        if not source_location:
+            proj_quant = self.env['stock.quant'].sudo().search([
+                ('project_id', '=', self.project_id.id),
+                ('location_id.usage', '=', 'internal'),
+                ('quantity', '>', 0),
+                ('location_id.company_id', 'in', [self.company_id.id, False]),
+            ], order='quantity desc', limit=1)
+            source_location = proj_quant.location_id if proj_quant else False
+        if not source_location:
+            wh = self.env['stock.warehouse'].search([('company_id', '=', self.company_id.id)], limit=1)
+            source_location = wh.lot_stock_id if wh else self.env['stock.location'].search([
+                ('usage', '=', 'internal'),
+                ('company_id', 'in', [self.company_id.id, False]),
+            ], limit=1)
+
+        if not picking_type:
+            raise UserError(_("No Internal Transfer operation type found for company '%s'.") % self.company_id.name)
+        if not source_location or not dest_location:
+            raise UserError(_("Could not resolve valid source/destination locations to execute disposition '%s'.") % self.name)
 
         if self.disposition_type == 'return_to_store':
             dest_project_id = False
@@ -1169,6 +1217,8 @@ class ContractorLeftoverDisposition(models.Model):
 
     def action_decline(self):
         self.ensure_one()
+        if self.state in ('executed', 'declined'):
+            raise UserError(_("Cannot decline a leftover disposition that is already %s.") % self.state)
         if not (self.env.su or self.env.user.has_group('contractor_core.group_contractor_manager')):
             raise AccessError(_("Access Denied: Only a Contractor Manager can decline surplus dispositions."))
         return self.action_open_reason_wizard(action_type='decline', target_state='declined')
@@ -1392,6 +1442,8 @@ class ContractorStockAdjustmentNote(models.Model):
 
     def action_submit_investigation(self):
         self.ensure_one()
+        if self.state != 'draft':
+            raise UserError(_("Only Draft Stock Adjustment Notes can be submitted for investigation."))
         if not self.line_ids:
             raise UserError(_("Please add counted stock items before submitting for investigation."))
 
@@ -1406,6 +1458,8 @@ class ContractorStockAdjustmentNote(models.Model):
     def action_co_verify(self):
         """Records joint Site Engineer / Storekeeper count verification sign-off."""
         self.ensure_one()
+        if self.state != 'investigation':
+            raise UserError(_("Stock Adjustment Notes can only be co-verified while Under Investigation."))
         if not (
             self.env.su
             or self.env.user.has_group('contractor_core.group_contractor_site_engineer')
@@ -1424,6 +1478,8 @@ class ContractorStockAdjustmentNote(models.Model):
 
     def action_manager_approve(self):
         self.ensure_one()
+        if self.state != 'investigation':
+            raise UserError(_("Stock Adjustment Notes must be Under Investigation before Manager approval."))
         if not self.env.user.has_group('contractor_core.group_contractor_manager'):
             raise UserError(_("Access Denied: Only a Contractor Manager can authorize stock adjustments."))
 
@@ -1448,6 +1504,8 @@ class ContractorStockAdjustmentNote(models.Model):
 
     def action_md_approve(self):
         self.ensure_one()
+        if self.state not in ('investigation', 'manager_approved'):
+            raise UserError(_("Stock Adjustment Notes must be Under Investigation before MD approval."))
         if not self.env.user.has_group('contractor_core.group_contractor_md'):
             raise UserError(_("Access Denied: Only the Managing Director can authorize this high-value stock adjustment."))
 
@@ -1473,15 +1531,20 @@ class ContractorStockAdjustmentNote(models.Model):
 
         for line in self.line_ids:
             proj_id = self.project_id.id or False
-            quant = self.env['stock.quant'].search([
+            quants = self.env['stock.quant'].search([
                 ('product_id', '=', line.product_id.id),
                 ('location_id', '=', self.location_id.id),
                 ('project_id', '=', proj_id),
-            ], limit=1)
+            ], order='id asc')
 
-            if quant:
-                quant.inventory_quantity = line.counted_qty
-                quant.action_apply_inventory()
+            if quants:
+                for extra_q in quants[1:]:
+                    if extra_q.quantity:
+                        extra_q.inventory_quantity = 0.0
+                        extra_q.action_apply_inventory()
+                primary_q = quants[0]
+                primary_q.inventory_quantity = line.counted_qty
+                primary_q.action_apply_inventory()
             else:
                 new_quant = self.env['stock.quant'].with_context(quant_project_id=proj_id).create({
                     'product_id': line.product_id.id,
@@ -1520,7 +1583,7 @@ class ContractorStockAdjustmentNote(models.Model):
             ('quantity', '>', 0.0),
         ]
         if self.project_id:
-            domain.append(('project_id', 'in', [self.project_id.id, False]))
+            domain.append(('project_id', '=', self.project_id.id))
         else:
             domain.append(('project_id', '=', False))
         quants = self.env['stock.quant'].sudo().search(domain)
@@ -1556,6 +1619,8 @@ class ContractorStockAdjustmentNote(models.Model):
 
     def action_decline(self):
         self.ensure_one()
+        if self.state in ('adjusted', 'declined'):
+            raise UserError(_("Cannot decline a Stock Adjustment Note that is already %s.") % self.state)
         if not (self.env.su or self.env.user.has_group('contractor_core.group_contractor_manager')):
             raise AccessError(_("Access Denied: Only a Contractor Manager can decline Stock Adjustment Notes."))
         return self.action_open_reason_wizard(action_type='decline', target_state='declined')

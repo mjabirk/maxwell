@@ -151,11 +151,13 @@ class ContractorDatedRateHistory(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
-        """Auto-closes an open-ended prior rate at effective_date - 1 day when a newer rate is created."""
+        """Auto-closes an open-ended prior rate at effective_date - 1 day when a newer open-ended rate is created."""
+        created = self.env['contractor.dated.rate.history']
         for vals in vals_list:
             emp_id = vals.get('employee_id')
             eff_date = fields.Date.to_date(vals.get('effective_date')) if vals.get('effective_date') else fields.Date.context_today(self)
-            if emp_id and eff_date:
+            is_open_ended = not vals.get('effective_to')
+            if emp_id and eff_date and is_open_ended:
                 open_prior = self.search([
                     ('employee_id', '=', emp_id),
                     ('effective_to', '=', False),
@@ -163,7 +165,8 @@ class ContractorDatedRateHistory(models.Model):
                 ], order='effective_date desc')
                 if open_prior:
                     open_prior.write({'effective_to': eff_date - timedelta(days=1)})
-        return super().create(vals_list)
+            created |= super().create([vals])
+        return created
 
     @api.model
     def get_rate_on_date(self, employee_id, target_date=None):

@@ -48,7 +48,7 @@
                             string="Decline"
                             type="object"
                             class="btn-danger"
-                            invisible="state not in ('submitted', 'approved')"
+                            invisible="state != 'submitted'"
                             groups="contractor_core.group_contractor_manager"/>
                     <field name="state" widget="statusbar" statusbar_visible="draft,submitted,approved,cs_in_progress,po_created,done"/>
                 </header>

@@ -84,7 +84,7 @@
                                 <span t-out="rline.release_date.strftime('%d/%m/%Y') if rline.release_date else ''"/>
                             </td>
                             <td style="border: 1px solid #000000; padding: 4px;">
-                                <span t-out="dict(rline._fields['release_type'].selection).get(rline.release_type, rline.release_type)"/>
+                                <span t-field="rline.release_type"/>
                             </td>
                             <td style="border: 1px solid #000000; padding: 4px;">
                                 <span t-out="rline.reference or (rline.claim_invoice_id.name if rline.claim_invoice_id else (rline.move_id.name if rline.move_id else ''))"/>
@@ -168,10 +168,11 @@
         <t t-set="all_rets" t-value="env['contractor.retention.register'].search([('project_id', '=', o.id), ('state', '!=', 'cancelled')])"/>
         <t t-set="ar_rets" t-value="all_rets.filtered(lambda r: r.retention_type == 'client_receivable')"/>
         <t t-set="ap_rets" t-value="all_rets.filtered(lambda r: r.retention_type == 'subcontractor_payable')"/>
-        <t t-set="rev_contract_val" t-value="o.revised_contract_value if 'revised_contract_value' in o._fields else 0.0"/>
-        <t t-set="proj_toc_date" t-value="o.toc_date if 'toc_date' in o._fields else False"/>
-        <t t-set="proj_ret_pct" t-value="o.retention_pct if 'retention_pct' in o._fields else 0.0"/>
-        <t t-set="proj_ret_cap" t-value="o.retention_cap_pct if 'retention_cap_pct' in o._fields else 0.0"/>
+        <t t-set="proj_meta" t-value="env['contractor.retention.register']._get_project_report_meta(o)"/>
+        <t t-set="rev_contract_val" t-value="proj_meta['revised_contract_value']"/>
+        <t t-set="proj_toc_date" t-value="proj_meta['toc_date']"/>
+        <t t-set="proj_ret_pct" t-value="proj_meta['retention_pct']"/>
+        <t t-set="proj_ret_cap" t-value="proj_meta['retention_cap_pct']"/>
 
         <div class="header">
             <t t-if="env.ref('maxwell_custom.paperformat_maxwell', raise_if_not_found=False)">
@@ -228,7 +229,7 @@
                         <td style="border: 1px solid #000000; padding: 4px; text-align: right;" t-out="f'{r.retention_amount:,.2f}'"/>
                         <td style="border: 1px solid #000000; padding: 4px; text-align: right;" t-out="f'{r.released_amount:,.2f}'"/>
                         <td style="border: 1px solid #000000; padding: 4px; text-align: right; font-weight: bold;" t-out="f'{r.remaining_amount:,.2f}'"/>
-                        <td style="border: 1px solid #000000; padding: 4px;" t-out="dict(r._fields['state'].selection).get(r.state, r.state)"/>
+                        <td style="border: 1px solid #000000; padding: 4px;"><span t-field="r.state"/></td>
                     </tr>
                 </t>
             </table>
@@ -255,7 +256,7 @@
                         <td style="border: 1px solid #000000; padding: 4px; text-align: right;" t-out="f'{r.retention_amount:,.2f}'"/>
                         <td style="border: 1px solid #000000; padding: 4px; text-align: right;" t-out="f'{(r.released_amount + r.backcharge_amount):,.2f}'"/>
                         <td style="border: 1px solid #000000; padding: 4px; text-align: right; font-weight: bold;" t-out="f'{r.remaining_amount:,.2f}'"/>
-                        <td style="border: 1px solid #000000; padding: 4px;" t-out="dict(r._fields['state'].selection).get(r.state, r.state)"/>
+                        <td style="border: 1px solid #000000; padding: 4px;"><span t-field="r.state"/></td>
                     </tr>
                 </t>
             </table>

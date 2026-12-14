@@ -45,7 +45,7 @@ class AccountMove(models.Model):
             b64_data = base64.b64encode(f.read()).decode('ascii')
         return f'data:image/jpeg;base64,{b64_data}'
 
-    def _get_maxwell_invoice_totals(self):
+    def _get_maxwell_invoice_totals(self, include_payments=True):
         """Return retention, payment, and actual residual breakdown for PDF totals rendering."""
         self.ensure_one()
         round_amt = self.currency_id.round if self.currency_id else (lambda val: round(val, 2))
@@ -59,13 +59,16 @@ class AccountMove(models.Model):
         gross_total = round_amt(self.amount_total or 0.0)
         net_due = round_amt(max(0.0, gross_total - ret_amt))
         residual = round_amt(self.amount_residual or 0.0) if self.state == 'posted' else net_due
-        paid_amt = round_amt(max(0.0, net_due - residual)) if self.state == 'posted' else 0.0
-        has_payments = bool(self.state == 'posted' and paid_amt > 0.005)
-        show_actual_residual = bool(
-            self.state == 'posted'
-            and (has_payments or (has_ret and abs(residual - net_due) > 0.005))
-        )
-        if self.state == 'posted' and has_payments and residual > 0.005:
+        if include_payments and self.state == 'posted':
+            paid_amt = round_amt(max(0.0, net_due - residual))
+            has_payments = bool(paid_amt > 0.005)
+            show_actual_residual = bool(has_payments or (has_ret and abs(residual - net_due) > 0.005))
+        else:
+            paid_amt = 0.0
+            has_payments = False
+            show_actual_residual = False
+            residual = net_due
+        if include_payments and self.state == 'posted' and has_payments and residual > 0.005:
             words_amount = residual
             words_suffix = 'Balance Due'
         elif has_ret:
@@ -88,10 +91,10 @@ class AccountMove(models.Model):
             'words_suffix': words_suffix,
         }
 
-    def _get_maxwell_amount_in_words(self):
+    def _get_maxwell_amount_in_words(self, include_payments=True):
         self.ensure_one()
         if self.currency_id:
-            totals = self._get_maxwell_invoice_totals()
+            totals = self._get_maxwell_invoice_totals(include_payments=include_payments)
             return self.currency_id.amount_to_text(totals['words_amount'])
         return ''
 

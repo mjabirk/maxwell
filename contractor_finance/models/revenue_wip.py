@@ -63,7 +63,7 @@ class ContractorProjectWIPSchedule(models.Model):
     revised_contract_value = fields.Monetary(
         string='Total Revised Contract Value',
         currency_field='currency_id',
-        compute='_compute_contract_values',
+        compute='_compute_revised_contract_value',
         store=True,
     )
 
@@ -188,7 +188,6 @@ class ContractorProjectWIPSchedule(models.Model):
             if not rec.project_id:
                 rec.baseline_contract_value = 0.0
                 rec.approved_variation_order_value = 0.0
-                rec.revised_contract_value = 0.0
                 continue
 
             baseline = getattr(rec.project_id, 'baseline_contract_value', 0.0) or 0.0
@@ -202,7 +201,11 @@ class ContractorProjectWIPSchedule(models.Model):
 
             rec.baseline_contract_value = baseline
             rec.approved_variation_order_value = vos
-            rec.revised_contract_value = baseline + vos
+
+    @api.depends('baseline_contract_value', 'approved_variation_order_value')
+    def _compute_revised_contract_value(self):
+        for rec in self:
+            rec.revised_contract_value = (rec.baseline_contract_value or 0.0) + (rec.approved_variation_order_value or 0.0)
 
     @api.depends('revised_contract_value', 'certified_progress_pct', 'billed_to_date', 'project_id', 'period_date')
     def _compute_revenue_wip(self):
@@ -215,8 +218,9 @@ class ContractorProjectWIPSchedule(models.Model):
 
             prior_bal = 0.0
             if rec.project_id and rec.period_date:
+                rec_id = rec._origin.id or (rec.id if isinstance(rec.id, int) else 0)
                 prior_posted = self.env['contractor.project.wip.schedule'].sudo().search([
-                    ('id', '!=', rec.id),
+                    ('id', '!=', rec_id),
                     ('project_id', '=', rec.project_id.id),
                     ('state', '=', 'posted'),
                     ('period_date', '<', rec.period_date),
@@ -234,9 +238,9 @@ class ContractorProjectWIPSchedule(models.Model):
             net_delta = cum_diff - prior_bal
             rec.adjustment_amount = abs(net_delta)
 
-            if net_delta > 1.0:
+            if cum_diff > 1.0:
                 rec.wip_classification = 'under_billing'
-            elif net_delta < -1.0:
+            elif cum_diff < -1.0:
                 rec.wip_classification = 'over_billing'
             else:
                 rec.wip_classification = 'balanced'
@@ -257,6 +261,7 @@ class ContractorProjectWIPSchedule(models.Model):
             ('company_id', '=', self.company_id.id),
             ('project_id', '=', self.project_id.id),
             ('move_type', 'in', ['out_invoice', 'out_refund']),
+            ('is_retention_release_move', '=', False),
             ('state', '=', 'posted'),
             ('invoice_date', '<=', self.period_date),
         ])
@@ -340,11 +345,16 @@ class ContractorProjectWIPSchedule(models.Model):
         # Decompose net balance-sheet movement cleanly across Contract Asset (+ WIP) and Contract Liability (- WIP)
         cur_asset = max(prior_bal, 0.0)
         new_asset = max(target_bal, 0.0)
-        asset_delta = new_asset - cur_asset
+        asset_delta = round(new_asset - cur_asset, 2)
 
         cur_liab = max(-prior_bal, 0.0)
         new_liab = max(-target_bal, 0.0)
-        liab_delta = new_liab - cur_liab
+        liab_delta = round(new_liab - cur_liab, 2)
+
+        net_delta = round(asset_delta - liab_delta, 2)
+        if abs(asset_delta) <= 0.005 and abs(liab_delta) <= 0.005 and abs(net_delta) <= 0.005:
+            self.write({'state': 'posted', 'posted_signed_delta': 0.0})
+            return True
 
         move_lines = []
         if abs(asset_delta) > 0.005:
@@ -352,28 +362,30 @@ class ContractorProjectWIPSchedule(models.Model):
                 'name': f"Contract Asset / WIP Movement: {self.project_id.name}",
                 'account_id': asset_acc.id,
                 'project_id': self.project_id.id,
-                'debit': round(asset_delta, 2) if asset_delta > 0 else 0.0,
-                'credit': round(-asset_delta, 2) if asset_delta < 0 else 0.0,
+                'debit': asset_delta if asset_delta > 0 else 0.0,
+                'credit': -asset_delta if asset_delta < 0 else 0.0,
             }))
         if abs(liab_delta) > 0.005:
             move_lines.append((0, 0, {
                 'name': f"Contract Liability / Billings in Excess Movement: {self.project_id.name}",
                 'account_id': liab_acc.id,
                 'project_id': self.project_id.id,
-                'debit': round(-liab_delta, 2) if liab_delta < 0 else 0.0,
-                'credit': round(liab_delta, 2) if liab_delta > 0 else 0.0,
+                'debit': -liab_delta if liab_delta < 0 else 0.0,
+                'credit': liab_delta if liab_delta > 0 else 0.0,
             }))
-        move_lines.append((0, 0, {
-            'name': f"PoC Revenue Adjustment: {self.project_id.name}",
-            'account_id': rev_acc.id,
-            'project_id': self.project_id.id,
-            'debit': round(-net_delta, 2) if net_delta < 0 else 0.0,
-            'credit': round(net_delta, 2) if net_delta > 0 else 0.0,
-            'analytic_distribution': analytic_dist or False,
-        }))
+        if abs(net_delta) > 0.005:
+            move_lines.append((0, 0, {
+                'name': f"PoC Revenue Adjustment: {self.project_id.name}",
+                'account_id': rev_acc.id,
+                'project_id': self.project_id.id,
+                'debit': -net_delta if net_delta < 0 else 0.0,
+                'credit': net_delta if net_delta > 0 else 0.0,
+                'analytic_distribution': analytic_dist or False,
+            }))
 
-        move = self.env['account.move'].create({
+        move = self.env['account.move'].with_company(self.company_id).create({
             'journal_id': journal.id,
+            'company_id': self.company_id.id,
             'date': self.period_date,
             'ref': f"PoC WIP {self.name} - {self.project_id.name}",
             'move_type': 'entry',

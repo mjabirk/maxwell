@@ -36,7 +36,7 @@
                         <div>
                             <span style='font-family:Georgia, Times, "Times New Roman", serif; font-size: 20px;'>
                                 This is to certify that <t t-out="o.employee_id.name"/> the holder of <t t-out="o.employee_id.country_id.name"/> passport with number <t t-out="o.employee_id.passport_id"/> and Qatar ID NO:
-                                <t t-out="o.employee_id.identification_id"/> is working in <t t-out="o.employee_id.company_id.name"/> P.O. Box No:31616 Doha-Qatar as
+                                <t t-out="o.employee_id.identification_id"/> is working in <t t-out="o.employee_id.company_id.name"/><t t-set="co_addr" t-value="', '.join(p for p in [('P.O. Box No:' + o.employee_id.company_id.zip) if o.employee_id.company_id.zip else '', o.employee_id.company_id.city, o.employee_id.company_id.country_id.name] if p)"/><t t-if="co_addr" t-out="' ' + co_addr"/> as
                                 <t t-out="o.employee_id.job_title"/> Since <t t-out="o.employee_id.joining_date" t-options="{'widget': 'date'}"/> &amp; is Earning a Monthly salary of
                                 <t t-out="o.wage + o.accommodation_allowance + o.food_allowance + o.transportation_allowance + o.other_allowance" t-options="{'widget': 'monetary', 'display_currency': o.currency_id}"/>.
                             </span>
@@ -97,7 +97,7 @@
                         <div>
                             <span style='font-family:Georgia, Times, "Times New Roman", serif; font-size: 20px;'>
                                 This is to certify that <t t-out="o.employee_id.name"/> the holder of <t t-out="o.employee_id.country_id.name"/> passport with number <t t-out="o.employee_id.passport_id"/> and Qatar ID NO:
-                                <t t-out="o.employee_id.identification_id"/> is working in <t t-out="o.employee_id.company_id.name"/> P.O. Box No:31616 Doha-Qatar as
+                                <t t-out="o.employee_id.identification_id"/> is working in <t t-out="o.employee_id.company_id.name"/><t t-set="co_addr" t-value="', '.join(p for p in [('P.O. Box No:' + o.employee_id.company_id.zip) if o.employee_id.company_id.zip else '', o.employee_id.company_id.city, o.employee_id.company_id.country_id.name] if p)"/><t t-if="co_addr" t-out="' ' + co_addr"/> as
                                 <t t-out="o.employee_id.job_title"/> Since <t t-out="o.employee_id.joining_date" t-options="{'widget': 'date'}"/> &amp; is Earning a Monthly salary of
                                 <t t-out="o.wage + o.accommodation_allowance + o.food_allowance + o.transportation_allowance + o.other_allowance" t-options="{'widget': 'monetary', 'display_currency': o.currency_id}"/>.
                             </span>

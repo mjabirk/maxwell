@@ -345,20 +345,42 @@ class ContractorCostMaterialLine(models.Model):
         total_sub = sum(po_lines.mapped('price_subtotal'))
         return (total_sub / total_qty) if total_qty > 0 else 0.0
 
-    @api.depends('product_id', 'product_id.standard_price')
+    @api.depends('product_id')
     def _compute_historical_avg_cost(self):
         for line in self:
             if line.product_id:
+                parent_state = (
+                    (line.order_id.contractor_quote_state if line.order_id else False)
+                    or (line.variation_order_id.state if line.variation_order_id else 'draft')
+                )
+                if parent_state != 'draft' and line.historical_avg_cost:
+                    continue
                 parent = line.order_id or line.variation_order_id
                 company = parent.company_id if parent else self.env.company
                 po_avg = line._get_weighted_historical_po_price(line.product_id, company)
                 line.historical_avg_cost = po_avg if po_avg > 0.0 else (line.product_id.standard_price or 0.0)
+            else:
+                line.historical_avg_cost = 0.0
+
+    @api.onchange('product_id')
+    def _onchange_product_id_defaults(self):
+        for line in self:
+            if line.product_id:
                 if not line.item_description:
                     line.item_description = line.product_id.display_name
                 if not line.uom_id:
                     line.uom_id = line.product_id.uom_id
-            else:
-                line.historical_avg_cost = 0.0
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        for vals in vals_list:
+            if vals.get('product_id') and (not vals.get('item_description') or not vals.get('uom_id')):
+                prod = self.env['product.product'].browse(vals['product_id'])
+                if prod.exists():
+                    vals.setdefault('item_description', prod.display_name)
+                    if not vals.get('uom_id') and prod.uom_id:
+                        vals['uom_id'] = prod.uom_id.id
+        return super().create(vals_list)
 
     @api.depends('is_new_sku', 'manual_unit_cost', 'historical_avg_cost')
     def _compute_effective_unit_cost(self):

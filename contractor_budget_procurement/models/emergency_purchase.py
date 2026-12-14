@@ -255,8 +255,8 @@ class AccountPaymentRegisterEmergency(models.TransientModel):
     @api.model
     def default_get(self, fields_list):
         res = super().default_get(fields_list)
-        if self._context.get('active_model') == 'account.move' and self._context.get('active_ids'):
-            moves = self.env['account.move'].browse(self._context['active_ids'])
+        if self.env.context.get('active_model') == 'account.move' and self.env.context.get('active_ids'):
+            moves = self.env['account.move'].browse(self.env.context['active_ids'])
             emergency_moves = moves.filtered(lambda m: m.is_emergency_purchase)
             if emergency_moves:
                 res['is_emergency_purchase'] = True

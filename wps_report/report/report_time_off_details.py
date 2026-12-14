@@ -36,9 +36,9 @@ class ReportTimeOffDetails(models.AbstractModel):
         for emp in employees:
             domain = [('employee_id', '=', emp.id)]
             if date_from_dt:
-                domain.append(('date_from', '>=', date_from_dt))
+                domain.append(('date_to', '>=', date_from_dt))
             if date_to_dt:
-                domain.append(('date_to', '<=', date_to_dt))
+                domain.append(('date_from', '<=', date_to_dt))
             if holiday_type == 'approved':
                 domain.append(('state', '=', 'validate'))
 

@@ -290,17 +290,15 @@ class ContractorPeriodClose(models.Model):
         """Scans database records across all 10 mandatory gates and updates verification status."""
         self.ensure_one()
 
-        # Check 1: Bank Reconciliations (no unapproved recs, no unmatched lines, and active bank journals covered)
+        # Check 1: Bank Reconciliations (no unapproved/unbalanced recs, and active bank journals covered)
         period_recs = self.env['contractor.bank.reconciliation'].search([
             ('company_id', '=', self.company_id.id),
             ('statement_date', '>=', self.date_start),
             ('statement_date', '<=', self.date_end),
         ])
-        unbalanced_recs = period_recs.filtered(lambda r: r.state != 'approved')
-        unmatched_lines = self.env['contractor.bank.reconciliation.line'].search_count([
-            ('reconciliation_id', 'in', period_recs.ids),
-            ('is_matched', '=', False),
-        ]) if period_recs else 0
+        unbalanced_recs = period_recs.filtered(
+            lambda r: r.state != 'approved' or not r.is_balanced or abs(r.reconciled_difference or 0.0) > 0.01
+        )
         bank_activity = self.env['account.move.line'].search_count([
             ('company_id', '=', self.company_id.id),
             ('journal_id.type', '=', 'bank'),
@@ -310,14 +308,14 @@ class ContractorPeriodClose(models.Model):
         ])
         self.gate_bank_recs_approved = (
             len(unbalanced_recs) == 0
-            and unmatched_lines == 0
-            and (not bank_activity or bool(period_recs.filtered(lambda r: r.state == 'approved')))
+            and (not bank_activity or bool(period_recs.filtered(lambda r: r.state == 'approved' and r.is_balanced)))
         )
 
         # Check 2: AP 3-Way Match & Unallocated Customer Receipts
         open_match_exceptions = self.env['account.move'].search_count([
             ('company_id', '=', self.company_id.id),
             ('move_type', '=', 'in_invoice'),
+            ('state', '!=', 'cancel'),
             ('invoice_date', '<=', self.date_end),
             ('is_match_hold', '=', True),
         ])
@@ -353,6 +351,7 @@ class ContractorPeriodClose(models.Model):
         # Check 5: Asset Depreciation
         due_asset_lines = self.env['contractor.fixed.asset.depreciation.line'].search_count([
             ('asset_id.company_id', '=', self.company_id.id),
+            ('asset_id.state', '=', 'running'),
             ('schedule_date', '<=', self.date_end),
             ('is_posted', '=', False),
         ])
@@ -369,13 +368,13 @@ class ContractorPeriodClose(models.Model):
 
         # Check 7: PoC WIP Schedules
         active_projects = self.env['project.project'].search([('company_id', '=', self.company_id.id)])
-        wip_schedules = self.env['contractor.project.wip.schedule'].search_count([
+        wip_project_ids = set(self.env['contractor.project.wip.schedule'].search([
             ('company_id', '=', self.company_id.id),
             ('period_date', '>=', self.date_start),
             ('period_date', '<=', self.date_end),
             ('state', '=', 'posted'),
-        ])
-        self.gate_poc_revenue_wip_posted = wip_schedules >= len(active_projects) if active_projects else True
+        ]).mapped('project_id').ids)
+        self.gate_poc_revenue_wip_posted = all(p.id in wip_project_ids for p in active_projects) if active_projects else True
 
         # Check 8: Retention Register DLP Expiry Review
         expired_unreviewed_retentions = self.env['contractor.retention.register'].search_count([
@@ -388,6 +387,7 @@ class ContractorPeriodClose(models.Model):
         # Check 9: RPT Approvals & Month-End Partner Current Account Reconciliations
         unapproved_rpt_moves = self.env['account.move'].search_count([
             ('company_id', '=', self.company_id.id),
+            ('state', '!=', 'cancel'),
             ('date', '<=', self.date_end),
             ('is_rpt_transaction', '=', True),
             ('rpt_manager_approved', '=', False),
@@ -570,6 +570,7 @@ class ContractorPeriodClose(models.Model):
     def write(self, vals):
         allowed_meta_fields = {
             'last_action_reason', 'last_action_by_id', 'last_action_date',
+            'auditor_access_approved', 'auditor_access_approved_by_id', 'auditor_access_approved_date',
             'message_follower_ids', 'message_ids', 'activity_ids', 'message_main_attachment_id',
         }
         allowed_reopen_fields = {'state', 'reopened_by_id', 'reopen_date', 'reopen_reason'}

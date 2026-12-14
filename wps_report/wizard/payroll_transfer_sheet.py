@@ -91,6 +91,17 @@ class SalaryTransferSheet(models.TransientModel):
             elif worked_days_line.code in overtime_work_codes:
                 overtime_hours += worked_days_line.number_of_hours
 
+        if payslip.employee_id and 'overtime_line_ids' in payslip.employee_id._fields and payslip.date_from and payslip.date_to:
+            date_to_end = f"{payslip.date_to} 23:59:59"
+            approved_ot = self.env['overtime.bonus'].search([
+                ('employee_id', '=', payslip.employee_id.id),
+                ('date_from', '>=', payslip.date_from),
+                ('date_from', '<=', date_to_end),
+                ('type', '=', 'overtime'),
+                ('state', '=', 'approved'),
+            ])
+            overtime_hours += sum(approved_ot.mapped('duration'))
+
         basic = 0.0
         allowance = 0.0
         deduction = 0.0
@@ -186,9 +197,9 @@ class SalaryTransferSheet(models.TransientModel):
         payer_eid = sponsor.payer_eid or ''
         payer_qid = sponsor.payer_qid or ''
 
-        if not all([employer_eid, bank_bic != 'CONFIG_BIC', bank_acc_number != 'CONFIG_ACC']):
+        if not all([employer_eid, payer_eid, payer_qid, bank_bic != 'CONFIG_BIC', bank_acc_number != 'CONFIG_ACC']):
             _logger.warning(
-                f"Skipping sponsor {sponsor.partner_id.name} due to incomplete WPS configuration (EID, QID, or Bank Details)."
+                f"Skipping sponsor {sponsor.partner_id.name} due to incomplete WPS configuration (Employer/Payer EID, Payer QID, or Bank Details)."
             )
             return None, None
 
@@ -267,9 +278,14 @@ class SalaryTransferSheet(models.TransientModel):
             emp_qid = emp_id if len(emp_id) == 11 else ''
             emp_visa_id = emp_id if len(emp_id) != 11 else ''
 
-            emp_bank_bic = emp_bank.bank_bic or ''
+            emp_bank_bic = (emp_bank.bank_bic or '').strip()
+            if not emp_bank_bic:
+                raise UserError(_("Please configure Bank Short Name (BIC) on bank account %s for employee %s.") % (
+                    emp_bank.account_number, emp.name,
+                ))
             emp_bank_acc = emp_bank.account_number.replace(" ", "")
 
+            clean_note = ' '.join((payslip.note or '').replace(',', ';').splitlines()).strip()
             data_line_items = [
                 total_rec,
                 emp_qid,
@@ -285,7 +301,7 @@ class SalaryTransferSheet(models.TransientModel):
                 self._format_wps_amount(vals['allowance']),
                 self._format_wps_amount(vals['deduction']),
                 'Normal Payment' if bank_format == 'hsb' else '',
-                (payslip.note or '').replace(',', ';')
+                clean_note
             ]
 
             if bank_format in ('hsb', 'cbq'):
@@ -343,6 +359,7 @@ class SalaryTransferSheet(models.TransientModel):
             slips = run.mapped('slip_ids')
         elif self.payslip_run_id:
             slips = self.payslip_run_id.mapped('slip_ids')
+        slips = slips.filtered(lambda s: s.state != 'cancel')
         if not slips:
             raise UserError(_("No payslips found to process. Select a Payroll Batch first."))
 
@@ -411,8 +428,16 @@ class SalaryTransferSheet(models.TransientModel):
             # --- MULTIPLE FILES CASE (ZIP Logic) ---
             zip_buffer = io.BytesIO()
             with zipfile.ZipFile(zip_buffer, 'a', zipfile.ZIP_DEFLATED, False) as zip_file:
+                seen_names = {}
                 for file_name, file_content in generated_files:
-                    zip_file.writestr(file_name, file_content)
+                    out_name = file_name
+                    if out_name in seen_names:
+                        seen_names[out_name] += 1
+                        stem, ext = out_name.rsplit('.', 1)
+                        out_name = f"{stem}_{seen_names[out_name]}.{ext}"
+                    else:
+                        seen_names[out_name] = 1
+                    zip_file.writestr(out_name, file_content)
 
             final_b64_content = base64.b64encode(zip_buffer.getvalue())
 

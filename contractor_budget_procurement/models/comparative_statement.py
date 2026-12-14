@@ -289,10 +289,15 @@ class ContractorComparativeStatement(models.Model):
         # 2. Non-Lowest Bidder Justification Check
         for sline in selected_lines:
             other_lines = self.line_ids.filtered(
-                lambda l: l.product_id.id == sline.product_id.id and l.spec_compliant and l.quoted_price < sline.quoted_price
+                lambda l: (
+                    l.product_id.id == sline.product_id.id
+                    and l.spec_compliant
+                    and (l.quoted_price or 0.0) > 0.0
+                    and l.quoted_price < sline.quoted_price
+                )
             )
             if other_lines and (not sline.selection_justification or len(sline.selection_justification.strip()) < 15):
-                cheapest = min(other_lines.mapped('quoted_price'))
+                cheapest_line = min(other_lines, key=lambda l: l.quoted_price)
                 raise UserError(_(
                     "Non-Lowest Bid Selection Justification Required:\n\n"
                     "For product '%s', vendor '%s' was selected at %s %.2f, but vendor '%s' offered %s %.2f.\n"
@@ -301,15 +306,25 @@ class ContractorComparativeStatement(models.Model):
                 ) % (
                     sline.product_id.display_name, sline.vendor_id.name,
                     self.currency_id.symbol or '', sline.quoted_price,
-                    other_lines[0].vendor_id.name, self.currency_id.symbol or '', cheapest
+                    cheapest_line.vendor_id.name, self.currency_id.symbol or '', cheapest_line.quoted_price
                 ))
 
-        # 3. Budget Availability Hard-Stop
-        self.env['contractor.project.budget'].check_budget_availability(
-            project_id=self.project_id.id,
-            cost_head='material',
-            requested_amount=self.selected_quote_amount,
-        )
+        # 3. Budget Availability Hard-Stop (avoid double-counting open MR commitment)
+        mr_offset_remaining = 0.0
+        if self.requisition_id and self.requisition_id.state in ('approved', 'cs_in_progress', 'po_created'):
+            has_prior_confirmed_po = any(
+                po.state in ('purchase', 'done')
+                for po in self.requisition_id.purchase_order_ids
+            )
+            if not has_prior_confirmed_po:
+                mr_offset_remaining = self.requisition_id.total_estimated_amount or 0.0
+        requested_excess = max((self.selected_quote_amount or 0.0) - mr_offset_remaining, 0.0)
+        if requested_excess > 0.0:
+            self.env['contractor.project.budget'].check_budget_availability(
+                project_id=self.project_id.id,
+                cost_head='material',
+                requested_amount=requested_excess,
+            )
 
         self._compute_matrix_analytics()
         self.with_context(bypass_state_lock=True).write({
@@ -352,7 +367,7 @@ class ContractorComparativeStatement(models.Model):
     def action_pm_approve(self):
         """Project Manager signs off comparative evaluation within PM threshold."""
         self.ensure_one()
-        self._ensure_state(('draft', 'submitted'), _("approve comparative statement"))
+        self._ensure_state('submitted', _("approve comparative statement"))
         if not (
             self.env.user.has_group('contractor_core.group_contractor_project_manager')
             or self.env.user.has_group('contractor_core.group_contractor_manager')
@@ -387,7 +402,7 @@ class ContractorComparativeStatement(models.Model):
     def action_manager_approve(self):
         """Contractor Manager signs off comparative evaluation."""
         self.ensure_one()
-        self._ensure_state(('draft', 'submitted'), _("approve comparative statement"))
+        self._ensure_state('submitted', _("approve comparative statement"))
         if not self.env.user.has_group('contractor_core.group_contractor_manager'):
             raise UserError(_("Access Denied: Only a Contractor Manager can approve Comparative Statements."))
 
@@ -419,7 +434,7 @@ class ContractorComparativeStatement(models.Model):
     def action_md_approve(self):
         """Managing Director grants final executive procurement clearance."""
         self.ensure_one()
-        self._ensure_state(('draft', 'submitted', 'manager_approved'), _("grant MD approval"))
+        self._ensure_state(('submitted', 'manager_approved'), _("grant MD approval"))
         if not self.env.user.has_group('contractor_core.group_contractor_md'):
             raise UserError(_("Access Denied: Only the Managing Director can authorize this high-value procurement."))
 

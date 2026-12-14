@@ -45,7 +45,7 @@ class SaleOrder(models.Model):
             b64_data = base64.b64encode(f.read()).decode('ascii')
         return f'data:image/jpeg;base64,{b64_data}'
 
-    def _get_maxwell_invoice_totals(self):
+    def _get_maxwell_invoice_totals(self, include_payments=True):
         """Uniform totals helper matching account.move for shared QWeb layout rendering."""
         self.ensure_one()
         round_amt = self.currency_id.round if self.currency_id else (lambda val: round(val, 2))
@@ -64,7 +64,7 @@ class SaleOrder(models.Model):
             'words_suffix': '',
         }
 
-    def _get_maxwell_amount_in_words(self):
+    def _get_maxwell_amount_in_words(self, include_payments=True):
         self.ensure_one()
         if self.currency_id:
             return self.currency_id.amount_to_text(self.amount_total)

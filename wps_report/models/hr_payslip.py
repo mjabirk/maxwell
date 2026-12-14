@@ -17,9 +17,7 @@ class HrPayslip(models.Model):
                 if line.name in ('Termination',):
                     note_content += ' End of the contract.'
 
-            if note_content:
-                note_content = f'"{note_content.strip()}"'
-                slip.note = note_content
+            slip.note = note_content.strip() if note_content else False
         return True
 
     @api.model_create_multi

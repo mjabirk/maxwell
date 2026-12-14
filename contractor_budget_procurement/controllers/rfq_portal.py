@@ -91,7 +91,7 @@ class ContractorRfqPortalController(http.Controller):
         if not invite:
             raise request.not_found()
 
-        if invite.state not in ('draft', 'sent'):
+        if invite.state != 'sent':
             qcontext = self._build_portal_context(
                 invite,
                 error_message=_("This RFQ invitation is no longer open for submission (Status: %s).") % invite.state,
@@ -119,6 +119,7 @@ class ContractorRfqPortalController(http.Controller):
 
         line_updates = []
         total_amount = 0.0
+        import math
         for line in invite.line_ids:
             raw_price = (post.get(f'unit_price_{line.id}') or '0').strip()
             try:
@@ -131,10 +132,10 @@ class ContractorRfqPortalController(http.Controller):
                 )
                 return request.render('contractor_budget_procurement.rfq_portal_form', qcontext)
 
-            if unit_price < 0:
+            if not math.isfinite(unit_price) or unit_price < 0:
                 qcontext = self._build_portal_context(
                     invite,
-                    error_message=_("Unit price cannot be negative for item '%s'.") % (line.description or line.product_id.display_name),
+                    error_message=_("Unit price must be a valid non-negative number for item '%s'.") % (line.description or line.product_id.display_name),
                     form_values=post,
                 )
                 return request.render('contractor_budget_procurement.rfq_portal_form', qcontext)
@@ -160,7 +161,43 @@ class ContractorRfqPortalController(http.Controller):
         vendor_reference = (post.get('vendor_reference') or '').strip()
         vendor_notes = (post.get('vendor_notes') or '').strip()
 
-        # Persist line prices & notes
+        # Validate uploaded files BEFORE mutating any quote prices in DB
+        allowed_exts = {'.pdf', '.png', '.jpg', '.jpeg', '.webp', '.xls', '.xlsx', '.csv', '.doc', '.docx'}
+        blocked_mimes = {'text/html', 'application/xhtml+xml', 'image/svg+xml', 'text/javascript', 'application/javascript'}
+        max_bytes = 15 * 1024 * 1024
+        validated_files = []
+        for fobj in uploaded_files:
+            fname = (getattr(fobj, 'filename', '') or '').strip()
+            ext = ('.' + fname.rsplit('.', 1)[-1].lower()) if '.' in fname else ''
+            mimetype = (getattr(fobj, 'content_type', None) or 'application/octet-stream').split(';')[0].strip().lower()
+            if ext not in allowed_exts or mimetype in blocked_mimes:
+                qcontext = self._build_portal_context(
+                    invite,
+                    error_message=_("Unsupported file type '%s'. Allowed formats: PDF, PNG/JPG/WEBP images, Excel, or Word.") % fname,
+                    form_values=post,
+                )
+                return request.render('contractor_budget_procurement.rfq_portal_form', qcontext)
+            raw_bytes = fobj.read()
+            if not raw_bytes:
+                continue
+            if len(raw_bytes) > max_bytes:
+                qcontext = self._build_portal_context(
+                    invite,
+                    error_message=_("Uploaded file '%s' exceeds the 15 MB size limit.") % fname,
+                    form_values=post,
+                )
+                return request.render('contractor_budget_procurement.rfq_portal_form', qcontext)
+            validated_files.append((fname, mimetype, raw_bytes))
+
+        if not validated_files:
+            qcontext = self._build_portal_context(
+                invite,
+                error_message=_("Uploaded quotation file appears to be empty. Please upload a non-empty file."),
+                form_values=post,
+            )
+            return request.render('contractor_budget_procurement.rfq_portal_form', qcontext)
+
+        # Persist line prices & notes only after all file & price validations pass
         for line, unit_price, line_note in line_updates:
             line.sudo().write({
                 'quoted_price': unit_price,
@@ -172,14 +209,10 @@ class ContractorRfqPortalController(http.Controller):
         invite_att_ids = []
         mr_att_ids = []
         uploaded_names = []
-        for fobj in uploaded_files:
-            raw_bytes = fobj.read()
-            if not raw_bytes:
-                continue
-            mimetype = getattr(fobj, 'content_type', None) or 'application/octet-stream'
-            uploaded_names.append(fobj.filename)
+        for fname, mimetype, raw_bytes in validated_files:
+            uploaded_names.append(fname)
             inv_att = att_model.create({
-                'name': fobj.filename,
+                'name': fname,
                 'raw': raw_bytes,
                 'res_model': 'contractor.rfq.vendor.invite',
                 'res_id': invite.id,
@@ -188,21 +221,13 @@ class ContractorRfqPortalController(http.Controller):
             invite_att_ids.append(inv_att.id)
             if invite.requisition_id:
                 mr_att = att_model.create({
-                    'name': f"{invite.vendor_id.name} - {fobj.filename}",
+                    'name': f"{invite.vendor_id.name} - {fname}",
                     'raw': raw_bytes,
                     'res_model': 'contractor.material.requisition',
                     'res_id': invite.requisition_id.id,
                     'mimetype': mimetype,
                 })
                 mr_att_ids.append(mr_att.id)
-
-        if not invite_att_ids:
-            qcontext = self._build_portal_context(
-                invite,
-                error_message=_("Uploaded quotation file appears to be empty. Please upload a non-empty file."),
-                form_values=post,
-            )
-            return request.render('contractor_budget_procurement.rfq_portal_form', qcontext)
 
         now_dt = fields.Datetime.now()
         invite.sudo().write({
@@ -258,6 +283,9 @@ class ContractorRfqPortalController(http.Controller):
             ('state', '=', 'draft'),
         ], order='id desc', limit=1)
         if draft_cs:
+            empty_placeholders = draft_cs.line_ids.filtered(lambda l: not l.quoted_price and not l.is_selected)
+            if empty_placeholders:
+                empty_placeholders.unlink()
             invite.sudo()._upsert_lines_to_comparative_statement(draft_cs, attach_to_chatter=True)
             if not invite.comparative_statement_id:
                 invite.sudo().write({'comparative_statement_id': draft_cs.id})

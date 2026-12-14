@@ -1114,7 +1114,7 @@
         <field name="name">contractor.report.monthly.financial.pack.list</field>
         <field name="model">contractor.report.monthly.financial.pack</field>
         <field name="arch" type="xml">
-            <list string="Monthly Financial Close Pack" decoration-success="state == 'locked'" decoration-warning="state == 'in_review'">
+            <list string="Monthly Financial Close Pack" create="false" edit="false" delete="false" decoration-success="state == 'locked'" decoration-warning="state == 'in_review'">
                 <field name="name"/>
                 <field name="period_type"/>
                 <field name="date_start"/>

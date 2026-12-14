@@ -99,15 +99,27 @@ class AccountMoveThreeWayMatch(models.Model):
             for line in move.invoice_line_ids.filtered(lambda l: l.purchase_line_id):
                 po_line = line.purchase_line_id
                 billed_qty = line.quantity
+                if line.product_uom_id and po_line.uom_id and line.product_uom_id != po_line.uom_id:
+                    billed_qty = line.product_uom_id._compute_quantity(billed_qty, po_line.uom_id)
+                prior_billed_qty = 0.0
+                for prev_line in po_line.invoice_lines.filtered(
+                    lambda il: il.move_id != move and il.move_id.state == 'posted' and il.move_id.move_type in ('in_invoice', 'in_refund')
+                ):
+                    prev_qty = prev_line.quantity
+                    if prev_line.product_uom_id and po_line.uom_id and prev_line.product_uom_id != po_line.uom_id:
+                        prev_qty = prev_line.product_uom_id._compute_quantity(prev_qty, po_line.uom_id)
+                    prior_billed_qty += prev_qty if prev_line.move_id.move_type == 'in_invoice' else -prev_qty
+
+                cum_billed_qty = prior_billed_qty + billed_qty
                 received_qty = po_line.qty_received
                 po_price = po_line.price_unit
                 billed_price = line.price_unit
 
                 max_allowed_qty = received_qty * (1.0 + tolerance_pct)
-                if billed_qty > (max_allowed_qty + 1e-4):
+                if cum_billed_qty > (max_allowed_qty + 1e-4):
                     mismatches.append(_(
-                        "Line '%s': Billed Qty (%.2f) exceeds GRN Received Qty (%.2f) beyond %.1f%% tolerance."
-                    ) % (line.name, billed_qty, received_qty, tolerance_pct * 100))
+                        "Line '%s': Cumulative Billed Qty (%.2f) exceeds GRN Received Qty (%.2f) beyond %.1f%% tolerance."
+                    ) % (line.name, cum_billed_qty, received_qty, tolerance_pct * 100))
 
                 if billed_price > ((po_price * 1.001) + 1e-4):  # Allow tiny rounding tolerance
                     mismatches.append(_(
@@ -122,6 +134,18 @@ class AccountMoveThreeWayMatch(models.Model):
                 move.three_way_match_status = 'matched'
                 move.is_match_hold = False
                 move.match_exception_reason = False
+
+    def write(self, vals):
+        if (
+            not self.env.context.get('skip_match_recheck')
+            and ('invoice_line_ids' in vals or 'line_ids' in vals)
+        ):
+            cleared_drafts = self.filtered(
+                lambda m: m.state == 'draft' and m.move_type == 'in_invoice' and m.three_way_match_status == 'manually_cleared'
+            )
+            if cleared_drafts:
+                cleared_drafts.with_context(skip_match_recheck=True).write({'three_way_match_status': 'not_applicable'})
+        return super().write(vals)
 
     def action_recheck_three_way_match(self):
         """Re-evaluates 3-Way Match (PO vs GRN vs Vendor Bill) and lifts hold if matched."""
@@ -143,6 +167,7 @@ class AccountMoveThreeWayMatch(models.Model):
             po_orders = move.invoice_line_ids.mapped('purchase_line_id.order_id')
             if po_orders:
                 advances = self.env['account.payment'].search([
+                    ('company_id', '=', move.company_id.id),
                     ('partner_id', '=', move.partner_id.id),
                     ('purchase_order_id', 'in', po_orders.ids),
                     ('is_vendor_advance', '=', True),
@@ -170,6 +195,7 @@ class AccountMoveThreeWayMatch(models.Model):
 
         po_orders = self.invoice_line_ids.mapped('purchase_line_id.order_id')
         domain = [
+            ('company_id', '=', self.company_id.id),
             ('partner_id', '=', self.partner_id.id),
             ('is_vendor_advance', '=', True),
             ('vendor_advance_adjusted', '=', False),
@@ -182,25 +208,43 @@ class AccountMoveThreeWayMatch(models.Model):
         if not advances:
             raise UserError(_("No open unadjusted vendor mobilization advances found for this vendor / PO."))
 
-        tot_adv = sum(advances.mapped('amount'))
         bill_payable = self.line_ids.filtered(
             lambda l: not l.reconciled and l.account_id.account_type == 'liability_payable' and l.credit > 0
         )
         adv_payable = advances.mapped('move_id.line_ids').filtered(
             lambda l: not l.reconciled and l.account_id.account_type == 'liability_payable' and l.debit > 0
         )
+        before_residual = abs(self.amount_residual)
+        reconciled_any = False
         for b_line in bill_payable:
             matching = adv_payable.filtered(lambda l: l.account_id == b_line.account_id and not l.reconciled)
             if matching:
                 (matching + b_line).reconcile()
+                reconciled_any = True
 
-        advances.write({'vendor_advance_adjusted': True})
-        self.advance_adjustment_amount = (self.advance_adjustment_amount or 0.0) + tot_adv
+        if not reconciled_any:
+            raise UserError(_("No matching open payable journal items were found to reconcile the vendor advance against this bill."))
+
+        self.invalidate_recordset(['amount_residual', 'payment_state'])
+        after_residual = abs(self.amount_residual)
+        applied_amt = self.currency_id.round(max(before_residual - after_residual, 0.0))
+
+        fully_adjusted_advs = advances.filtered(
+            lambda a: all(
+                l.reconciled or abs(l.amount_residual) <= 0.01
+                for l in a.move_id.line_ids.filtered(lambda ml: ml.account_id.account_type == 'liability_payable' and ml.debit > 0)
+            )
+        )
+        if fully_adjusted_advs:
+            fully_adjusted_advs.write({'vendor_advance_adjusted': True})
+
+        applied_display = applied_amt or sum(advances.mapped('amount'))
+        self.advance_adjustment_amount = (self.advance_adjustment_amount or 0.0) + applied_display
         self._compute_vendor_advances()
         self.message_post(
             body=Markup(_(
                 "<strong>Vendor Advance Adjusted:</strong> Applied %s %.2f from %s against Vendor Bill."
-            )) % (self.currency_id.symbol or '', tot_adv, ', '.join(advances.mapped('name'))),
+            )) % (self.currency_id.symbol or '', applied_display, ', '.join(advances.mapped('name'))),
             message_type='notification',
             subtype_xmlid='mail.mt_note',
         )

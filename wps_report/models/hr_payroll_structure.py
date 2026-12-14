@@ -226,21 +226,23 @@ result = bool(worked_days.get("OT") or (inputs.get("OT") and inputs["OT"].amount
 WORKING_TIME = 8
 contract = localdict.get('contract') or version
 rate = contract.wage / DAYS_PER_MONTH / WORKING_TIME
-date_to_end = f"{payslip.date_to} 23:59:59" if payslip.date_to else False
-overtime_lines = employee.overtime_line_ids.search([
-    ('employee_id', '=', employee.id),
-    ('date_from', '>=', payslip.date_from),
-    ('date_from', '<=', date_to_end),
-    ('type', '=', 'overtime'),
-    ('state', '=', 'approved'),
-]) if 'overtime_line_ids' in employee._fields else []
 tot_hours = 0
-for ot in overtime_lines:
-    tot_hours += ot.duration
 ot_hours = 0
-if worked_days.get("OT"):
-    for wd in worked_days["OT"]:
-        ot_hours += wd.number_of_hours
+if not localdict.get('_ot_ob_applied'):
+    localdict['_ot_ob_applied'] = True
+    date_to_end = f"{payslip.date_to} 23:59:59" if payslip.date_to else False
+    overtime_lines = employee.overtime_line_ids.search([
+        ('employee_id', '=', employee.id),
+        ('date_from', '>=', payslip.date_from),
+        ('date_from', '<=', date_to_end),
+        ('type', '=', 'overtime'),
+        ('state', '=', 'approved'),
+    ]) if 'overtime_line_ids' in employee._fields else []
+    for ot in overtime_lines:
+        tot_hours += ot.duration
+    if worked_days.get("OT"):
+        for wd in worked_days["OT"]:
+            ot_hours += wd.number_of_hours
 result = round(ot_hours * rate + (inputs.get("OT") and inputs["OT"].amount or 0) + tot_hours * rate)"""
         ))
 
@@ -387,38 +389,41 @@ for leave in leaves_available:
             debit_code='353',
             partner_id=partner_salary_id,
             amount_python_compute="""contract = localdict.get('contract') or version
-date_from = contract.date_start
+date_from = employee.joining_date or (contract.contract_date_start if contract and 'contract_date_start' in contract._fields else False) or (contract.date_start if contract else False)
 date_to = payslip.date_from
 
-leave_model = employee.leave_ids if 'leave_ids' in employee._fields else (employee.x_leave_ids if 'x_leave_ids' in employee._fields else payslip.env['hr.leave'])
-leave_type_field = 'work_entry_type_id' if 'work_entry_type_id' in payslip.env['hr.leave']._fields else 'holiday_status_id'
-
-leaves = leave_model.search([
-    ('employee_id', '=', employee.id),
-    ('state', '=', 'validate'),
-    ('request_date_from', '<=', payslip.date_to),
-    ('request_date_from', '>=', payslip.date_from),
-    (f'{leave_type_field}.name', 'in', ['Termination', 'Resignation']),
-])
-if leaves:
-    date_to = leaves[0].request_date_from
-delay = (date_to - date_from).days + 1
-
-unpaid_leaves = leave_model.search([
-    ('employee_id', '=', employee.id),
-    ('state', '=', 'validate'),
-    ('request_date_from', '>=', date_from),
-    ('request_date_to', '<=', payslip.date_to),
-    (f'{leave_type_field}.name', 'in', ['Unpaid', 'Absent', 'Eligible_Leave']),
-])
-unpaid_days = 0
-for unpaid_leave in unpaid_leaves:
-    unpaid_days += unpaid_leave.number_of_days
-if delay <= unpaid_days:
-    delay = 0
+if not date_from:
+    result = 0
 else:
-    delay = delay - unpaid_days
-result = round((contract.eos_days * delay / 365) * (contract.wage) / (365 / 12)) or 0"""
+    leave_model = employee.leave_ids if 'leave_ids' in employee._fields else (employee.x_leave_ids if 'x_leave_ids' in employee._fields else payslip.env['hr.leave'])
+    leave_type_field = 'work_entry_type_id' if 'work_entry_type_id' in payslip.env['hr.leave']._fields else 'holiday_status_id'
+
+    leaves = leave_model.search([
+        ('employee_id', '=', employee.id),
+        ('state', '=', 'validate'),
+        ('request_date_from', '<=', payslip.date_to),
+        ('request_date_from', '>=', payslip.date_from),
+        (f'{leave_type_field}.name', 'in', ['Termination', 'Resignation']),
+    ])
+    if leaves:
+        date_to = leaves[0].request_date_from
+    delay = max((date_to - date_from).days + 1, 0)
+
+    unpaid_leaves = leave_model.search([
+        ('employee_id', '=', employee.id),
+        ('state', '=', 'validate'),
+        ('request_date_from', '>=', date_from),
+        ('request_date_to', '<=', payslip.date_to),
+        (f'{leave_type_field}.name', 'in', ['Unpaid', 'Absent', 'Eligible_Leave']),
+    ])
+    unpaid_days = 0
+    for unpaid_leave in unpaid_leaves:
+        unpaid_days += unpaid_leave.number_of_days
+    if delay <= unpaid_days:
+        delay = 0
+    else:
+        delay = delay - unpaid_days
+    result = max(0, round((contract.eos_days * delay / 365) * (contract.wage) / (365 / 12)) or 0)"""
         ))
 
         # 12. ELP - Eligible Leave Pay
@@ -454,46 +459,50 @@ result = round((contract.wage + contract.accommodation_allowance) / (365 / 12) *
             debit_code='406',
             partner_id=partner_salary_id,
             amount_python_compute="""contract = localdict.get('contract') or version
-date_from = contract.date_start
+date_from = employee.joining_date or (contract.contract_date_start if contract and 'contract_date_start' in contract._fields else False) or (contract.date_start if contract else False)
 total_taken_days = 0
 
-leave_model = employee.leave_ids if 'leave_ids' in employee._fields else (employee.x_leave_ids if 'x_leave_ids' in employee._fields else payslip.env['hr.leave'])
-leave_type_field = 'work_entry_type_id' if 'work_entry_type_id' in payslip.env['hr.leave']._fields else 'holiday_status_id'
+if not date_from:
+    delay = 0
+    result = 0
+else:
+    leave_model = employee.leave_ids if 'leave_ids' in employee._fields else (employee.x_leave_ids if 'x_leave_ids' in employee._fields else payslip.env['hr.leave'])
+    leave_type_field = 'work_entry_type_id' if 'work_entry_type_id' in payslip.env['hr.leave']._fields else 'holiday_status_id'
 
-annual_leaves_taken = leave_model.search([
-    ('employee_id', '=', employee.id),
-    ('state', '=', 'validate'),
-    ('request_date_from', '<', payslip.date_to),
-    ('request_date_from', '>=', date_from),
-    (f'{leave_type_field}.name', 'in', ['Eligible_Leave']),
-], order='request_date_from desc')
-for annual_leave in annual_leaves_taken:
-    total_taken_days += annual_leave.number_of_days
+    annual_leaves_taken = leave_model.search([
+        ('employee_id', '=', employee.id),
+        ('state', '=', 'validate'),
+        ('request_date_from', '<', payslip.date_to),
+        ('request_date_from', '>=', date_from),
+        (f'{leave_type_field}.name', 'in', ['Eligible_Leave']),
+    ], order='request_date_from desc')
+    for annual_leave in annual_leaves_taken:
+        total_taken_days += annual_leave.number_of_days
 
-date_to = payslip.date_from
-leaves = leave_model.search([
-    ('employee_id', '=', employee.id),
-    ('state', '=', 'validate'),
-    ('request_date_from', '<=', payslip.date_to),
-    ('request_date_from', '>=', payslip.date_from),
-    (f'{leave_type_field}.name', 'in', ['Termination', 'Resignation']),
-])
-if leaves:
-    date_to = leaves[0].request_date_from
+    date_to = payslip.date_from
+    leaves = leave_model.search([
+        ('employee_id', '=', employee.id),
+        ('state', '=', 'validate'),
+        ('request_date_from', '<=', payslip.date_to),
+        ('request_date_from', '>=', payslip.date_from),
+        (f'{leave_type_field}.name', 'in', ['Termination', 'Resignation']),
+    ])
+    if leaves:
+        date_to = leaves[0].request_date_from
 
-unpaid_leaves = leave_model.search([
-    ('employee_id', '=', employee.id),
-    ('state', '=', 'validate'),
-    ('request_date_from', '>=', date_from),
-    ('request_date_to', '<=', payslip.date_to),
-    (f'{leave_type_field}.name', 'in', ['Unpaid', 'Absent', 'Eligible_Leave']),
-])
-unpaid_days = 0
-for unpaid_leave in unpaid_leaves:
-    unpaid_days += unpaid_leave.number_of_days
+    unpaid_leaves = leave_model.search([
+        ('employee_id', '=', employee.id),
+        ('state', '=', 'validate'),
+        ('request_date_from', '>=', date_from),
+        ('request_date_to', '<=', payslip.date_to),
+        (f'{leave_type_field}.name', 'in', ['Unpaid', 'Absent', 'Eligible_Leave']),
+    ])
+    unpaid_days = 0
+    for unpaid_leave in unpaid_leaves:
+        unpaid_days += unpaid_leave.number_of_days
 
-delay = (date_to - date_from).days - unpaid_days + 1
-result = round((contract.leave_pay_days * delay / 365 - total_taken_days) * (contract.wage + contract.accommodation_allowance) / (365 / 12)) or 0
+    delay = max((date_to - date_from).days - unpaid_days + 1, 0)
+    result = max(0, round((contract.leave_pay_days * delay / 365 - total_taken_days) * (contract.wage + contract.accommodation_allowance) / (365 / 12)) or 0)
 
 if total_taken_days:
     result_name = 'Leave pay ({} days have already been utilized) - بدل اجازة'.format(total_taken_days)
@@ -524,20 +533,22 @@ result = bool(ot_count or inputs.get("DED"))""",
             debit_code='405',
             partner_id=partner_salary_id,
             amount_python_compute="""result = 0
-date_to_end = f"{payslip.date_to} 23:59:59" if payslip.date_to else False
-overtime_line_ids = employee.overtime_line_ids.search([
-    ('employee_id', '=', employee.id),
-    ('date_from', '>=', payslip.date_from),
-    ('date_from', '<=', date_to_end),
-    ('type', '=', 'deduction'),
-    ('state', '=', 'approved'),
-    ('ot_amount', '<', 0),
-]) if 'overtime_line_ids' in employee._fields else []
 reason = ''
-for ot in overtime_line_ids:
-    result += -1 * ot.ot_amount
-    reason += f'{ot.name}: {ot.amount} {payslip.currency_id.symbol}. '
-result = round(result)
+if not localdict.get('_ded_ob_applied'):
+    localdict['_ded_ob_applied'] = True
+    date_to_end = f"{payslip.date_to} 23:59:59" if payslip.date_to else False
+    overtime_line_ids = employee.overtime_line_ids.search([
+        ('employee_id', '=', employee.id),
+        ('date_from', '>=', payslip.date_from),
+        ('date_from', '<=', date_to_end),
+        ('type', '=', 'deduction'),
+        ('state', '=', 'approved'),
+        ('ot_amount', '<', 0),
+    ]) if 'overtime_line_ids' in employee._fields else []
+    for ot in overtime_line_ids:
+        result += -1 * ot.ot_amount
+        reason += f'{ot.name}: {ot.amount} {payslip.currency_id.symbol}. '
+    result = round(result)
 result_name = reason
 if inputs.get("DED"):
     result += inputs["DED"].amount

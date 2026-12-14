@@ -432,6 +432,7 @@ class ContractorStockTransferNote(models.Model):
 
     def action_submit(self):
         """Validates STN lines and requests approval from Donor Site Engineer."""
+        self.ensure_one()
         self._ensure_state('draft', _("submit stock transfer note"))
         if not self.line_ids:
             raise UserError(_("Please add at least one material line to transfer."))
@@ -478,7 +479,7 @@ class ContractorStockTransferNote(models.Model):
     def action_donor_approve(self):
         """Donor Site Engineer approves material release; notifies Contractor Manager."""
         self.ensure_one()
-        self._ensure_state(('draft', 'pending_donor_approval'), _("grant donor approval"))
+        self._ensure_state('pending_donor_approval', _("grant donor approval"))
         # Ensure user has authority
         if self.donor_engineer_id and self.env.user != self.donor_engineer_id:
             if not self.env.user.has_group('contractor_core.group_contractor_manager'):
@@ -510,7 +511,7 @@ class ContractorStockTransferNote(models.Model):
     def action_manager_approve(self):
         """Contractor Manager gives final administrative clearance."""
         self.ensure_one()
-        self._ensure_state(('draft', 'pending_donor_approval', 'donor_approved'), _("grant manager approval"))
+        self._ensure_state('donor_approved', _("grant manager approval"))
         if not self.env.user.has_group('contractor_core.group_contractor_manager'):
             raise UserError(_("Access Denied: Only a Contractor Manager can authorize inter-project transfers."))
 
@@ -632,6 +633,19 @@ class ContractorStockTransferNote(models.Model):
         if self.picking_id or self.account_move_id:
             raise UserError(_("Stock transfer and accounting shift have already been executed for this STN."))
 
+        # Re-verify unreserved donor stock immediately before physical execution
+        for line in self.line_ids:
+            quants = self.env['stock.quant'].sudo().search(self._get_donor_quant_domain(line.product_id.id))
+            avail = sum(quants.mapped('quantity')) - sum(quants.mapped('reserved_quantity'))
+            if line.qty > avail + 1e-6:
+                raise UserError(_(
+                    "Insufficient Donor Stock at Execution for Project '%s':\n\n"
+                    "Product '%s' has only %.2f units available at '%s' (Requested: %.2f)."
+                ) % (
+                    self.donor_project_id.display_name, line.product_id.display_name,
+                    avail, self.donor_location_id.display_name, line.qty,
+                ))
+
         same_location = (self.donor_location_id == self.receiving_location_id)
         if same_location:
             self._reallocate_same_location_quants()
@@ -684,7 +698,7 @@ class ContractorStockTransferNote(models.Model):
             recv_analytic = self.receiving_project_id._get_or_create_project_analytic_account()
 
         if not donor_analytic or not recv_analytic:
-            return False
+            raise UserError(_("Both donor and receiving projects must have an Analytic Account configured to execute cost transfer."))
 
         # Find general journal for miscellaneous operations
         misc_journal = self.env['account.journal'].search([
@@ -693,7 +707,7 @@ class ContractorStockTransferNote(models.Model):
         ], limit=1)
 
         if not misc_journal:
-            return False
+            raise UserError(_("No General Journal found for company '%s' to post STN analytic cost transfer.") % self.company_id.name)
 
         # Find default expense account
         expense_account = self.company_id.default_expense_account_id or self.env['account.account'].search([
@@ -702,7 +716,7 @@ class ContractorStockTransferNote(models.Model):
         ], limit=1)
 
         if not expense_account:
-            return False
+            raise UserError(_("No Expense Account found for company '%s' to post STN analytic cost transfer.") % self.company_id.name)
 
         lines = [
             (0, 0, {

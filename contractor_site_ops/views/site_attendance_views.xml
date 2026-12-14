@@ -124,6 +124,7 @@
                                     <field name="regular_hours"/>
                                     <field name="overtime_hours"/>
                                     <field name="se_ot_verified"/>
+                                    <field name="attendance_state" invisible="1"/>
                                     <templates>
                                         <t t-name="card">
                                             <div class="d-flex justify-content-between align-items-center mb-1">
@@ -136,7 +137,7 @@
                                                        decoration-danger="attendance_status == 'no_show'"/>
                                                 <span>Reg: <strong><field name="regular_hours"/>h</strong> | OT: <strong><field name="overtime_hours"/>h</strong></span>
                                             </div>
-                                            <div class="d-flex justify-content-between align-items-center">
+                                            <div class="d-flex justify-content-between align-items-center" invisible="attendance_state != 'draft'">
                                                 <button name="action_toggle_attendance_status" type="object" class="btn btn-sm btn-outline-secondary">
                                                     Toggle Present/Absent
                                                 </button>
@@ -266,7 +267,7 @@
                             <field name="total_labour_cost" widget="monetary" class="fw-bold"
                                    groups="contractor_core.group_contractor_project_manager,contractor_core.group_contractor_hr_officer,contractor_core.group_contractor_accountant,contractor_core.group_contractor_manager"/>
                         </div>
-                        <div class="d-flex gap-1" invisible="state not in ('draft', 'submitted')">
+                        <div class="d-flex gap-1" invisible="state != 'draft'">
                             <button name="action_mark_all_present" type="object" class="btn btn-sm btn-outline-success">All Present</button>
                             <button name="action_verify_all_ot" type="object" class="btn btn-sm btn-outline-primary">Verify OT</button>
                         </div>
@@ -287,6 +288,7 @@
                 <field name="regular_hours"/>
                 <field name="overtime_hours"/>
                 <field name="se_ot_verified"/>
+                <field name="attendance_state" invisible="1"/>
                 <templates>
                     <t t-name="card">
                         <div class="d-flex justify-content-between align-items-center mb-1">
@@ -299,7 +301,7 @@
                                    decoration-danger="attendance_status == 'no_show'"/>
                             <span>Reg: <strong><field name="regular_hours"/>h</strong> | OT: <strong><field name="overtime_hours"/>h</strong></span>
                         </div>
-                        <div class="d-flex justify-content-between align-items-center">
+                        <div class="d-flex justify-content-between align-items-center" invisible="attendance_state != 'draft'">
                             <button name="action_toggle_attendance_status" type="object" class="btn btn-sm btn-outline-secondary">
                                 Toggle Present/Absent
                             </button>

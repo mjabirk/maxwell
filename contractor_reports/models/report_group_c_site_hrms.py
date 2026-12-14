@@ -409,15 +409,27 @@ class ContractorReportScheduleVsActual(models.Model):
                 sl.worker_category AS worker_category,
                 sl.job_title_id AS job_title_id,
                 sl.planned_shift_hours AS planned_shift_hours,
-                COALESCE(al.regular_hours + al.overtime_hours, 0.0) AS actual_hours,
+                COALESCE(al.actual_hours, 0.0) AS actual_hours,
                 CASE
-                    WHEN al.id IS NULL OR al.attendance_status = 'no_show' THEN TRUE
+                    WHEN al.employee_id IS NULL OR NOT COALESCE(al.has_present, FALSE) THEN TRUE
                     ELSE FALSE
                 END AS is_no_show,
                 s.company_id AS company_id
             FROM contractor_site_schedule_line sl
             JOIN contractor_site_schedule s ON s.id = sl.schedule_id
-            LEFT JOIN contractor_site_attendance_line al ON al.employee_id = sl.employee_id AND al.attendance_date = sl.schedule_date
+            LEFT JOIN (
+                SELECT
+                    al_raw.employee_id AS employee_id,
+                    a.project_id AS project_id,
+                    al_raw.attendance_date AS attendance_date,
+                    SUM(COALESCE(al_raw.regular_hours, 0.0) + COALESCE(al_raw.overtime_hours, 0.0)) AS actual_hours,
+                    BOOL_OR(al_raw.attendance_status != 'no_show') AS has_present
+                FROM contractor_site_attendance_line al_raw
+                JOIN contractor_site_attendance a ON a.id = al_raw.attendance_id
+                GROUP BY al_raw.employee_id, a.project_id, al_raw.attendance_date
+            ) al ON al.employee_id = sl.employee_id
+               AND al.project_id = sl.project_id
+               AND al.attendance_date = sl.schedule_date
         )""")
 
 

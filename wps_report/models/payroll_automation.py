@@ -110,7 +110,8 @@ class PayrollAutomation(models.Model):
 
                 if not employees:
                     _logger.warning("Payroll Automation: No active employees found for company %s", automation.company_id.name)
-                    automation.schedule_date = automation.schedule_date + relativedelta(months=1)
+                    if not manual_trigger:
+                        automation.schedule_date = automation.schedule_date + relativedelta(months=1)
                     automation.last_created_date = fields.Datetime.now()
                     continue
 
@@ -123,7 +124,8 @@ class PayrollAutomation(models.Model):
                 if not versions:
                     _logger.warning("Payroll Automation: No active contract versions found for company %s in period %s to %s",
                                    automation.company_id.name, date_start, date_end)
-                    automation.schedule_date = automation.schedule_date + relativedelta(months=1)
+                    if not manual_trigger:
+                        automation.schedule_date = automation.schedule_date + relativedelta(months=1)
                     automation.last_created_date = fields.Datetime.now()
                     continue
 
@@ -147,9 +149,25 @@ class PayrollAutomation(models.Model):
 
                 if not structure:
                     _logger.warning("Payroll Automation: No payroll structure found for company %s", automation.company_id.name)
-                    automation.schedule_date = automation.schedule_date + relativedelta(months=1)
+                    if not manual_trigger:
+                        automation.schedule_date = automation.schedule_date + relativedelta(months=1)
                     automation.last_created_date = fields.Datetime.now()
                     continue
+
+                if 'overtime.bonus' in self.env and versions.employee_id:
+                    from datetime import time as dt_time
+                    date_start_dt = datetime.combine(fields.Date.to_date(date_start), dt_time.min)
+                    date_end_dt = datetime.combine(fields.Date.to_date(date_end), dt_time.max)
+                    draft_ot = self.env['overtime.bonus'].search([
+                        ('employee_id', 'in', versions.employee_id.ids),
+                        ('date_from', '>=', date_start_dt),
+                        ('date_from', '<=', date_end_dt),
+                        ('state', '=', 'draft'),
+                    ], limit=1)
+                    if draft_ot:
+                        raise UserError(
+                            _("Please review and either approve or reject the draft overtime entries prior to generating the payslip.")
+                        )
 
                 # Create Pay Run
                 payslip_run = self.env['hr.payslip.run'].create({
@@ -217,7 +235,8 @@ class PayrollAutomation(models.Model):
                     except Exception as e:
                         _logger.error("Failed to generate or send WPS SIF email for automation %s: %s", automation.name, e)
 
-                automation.schedule_date = automation.schedule_date + relativedelta(months=1)
+                if not manual_trigger:
+                    automation.schedule_date = automation.schedule_date + relativedelta(months=1)
                 automation.last_created_date = fields.Datetime.now()
 
         return True

@@ -350,15 +350,17 @@ class ContractorEmployeeExit(models.Model):
         if not emp:
             return {'unused_leave_salary': 0.0, 'pending_ticket_allowance': 0.0, 'employee_advances_loans': 0.0}
 
-        # 1. Unused Annual Leave Encashment
+        # 1. Unused Annual Leave Encashment (filter to allocated paid/accruing leave types only)
         allocs = self.env['hr.leave.allocation'].sudo().search([
             ('employee_id', '=', emp.id),
             ('state', '=', 'validate'),
-        ])
+        ]).filtered(lambda a: not a.work_entry_type_id.unpaid and not a.work_entry_type_id.exclude_from_eosb_accrual)
+        alloc_type_ids = allocs.mapped('work_entry_type_id').ids
         taken = self.env['hr.leave'].sudo().search([
             ('employee_id', '=', emp.id),
             ('state', '=', 'validate'),
-        ]).filtered(lambda l: not l.work_entry_type_id.unpaid and not l.work_entry_type_id.exclude_from_eosb_accrual)
+            ('work_entry_type_id', 'in', alloc_type_ids),
+        ]) if alloc_type_ids else self.env['hr.leave']
         remaining_days = max(0.0, sum(allocs.mapped('number_of_days')) - sum(taken.mapped('number_of_days')))
         daily_basic = (emp.monthly_basic_salary or emp.monthly_total_salary or 0.0) / 30.0
         unused_leave_val = round(remaining_days * daily_basic, 2)
@@ -406,6 +408,8 @@ class ContractorEmployeeExit(models.Model):
 
     def action_hr_prepare(self):
         self.ensure_one()
+        if self.state != 'draft':
+            raise UserError(_("Only Draft exit settlements can be prepared by HR."))
         if not (self.env.su or self.env.user.has_group('contractor_core.group_contractor_hr_officer')):
             raise AccessError(_("Access Denied: Only HR Officers or Managers can prepare exit settlements."))
         self.write({
@@ -420,6 +424,8 @@ class ContractorEmployeeExit(models.Model):
 
     def action_accountant_approve(self):
         self.ensure_one()
+        if self.state != 'hr_prepared':
+            raise UserError(_("Exit settlement must be in HR Prepared state before Accountant approval."))
         if not (self.env.user.has_group('contractor_core.group_contractor_senior_accountant') or self.env.user.has_group('contractor_core.group_contractor_accountant')):
             raise UserError(_("Access Denied: Only a Senior Accountant can audit exit settlements."))
 
@@ -545,30 +551,36 @@ class ContractorEmployeeExit(models.Model):
                 ('type', '=', 'general'),
                 ('company_id', '=', self.company_id.id),
             ], limit=1)
+            if not misc_journal:
+                raise UserError(_("No General Journal found for company '%s' to post exit settlement.") % self.company_id.name)
             expense_acc = self.company_id.default_expense_account_id or self.env['account.account'].search([
                 ('internal_group', '=', 'expense'),
                 ('company_ids', 'in', self.company_id.ids),
             ], limit=1)
+            if not expense_acc:
+                raise UserError(_("Please configure a Default Expense Account for company '%s' before releasing exit settlement.") % self.company_id.name)
             payable_acc = self.company_id.default_payroll_payable_account_id or self.env['account.account'].search([
                 ('account_type', 'in', ['liability_current', 'liability_payable']),
                 ('company_ids', 'in', self.company_id.ids),
-            ], limit=1) or expense_acc
+            ], limit=1)
+            if not payable_acc:
+                raise UserError(_("Please configure a Default Payroll Payable Liability Account for company '%s' before releasing exit settlement.") % self.company_id.name)
 
             move = self.env['account.move'].create({
-                'journal_id': misc_journal.id if misc_journal else False,
+                'journal_id': misc_journal.id,
                 'date': self.last_working_day,
                 'ref': f"Exit Settlement {self.name} - {self.employee_id.name}",
                 'move_type': 'entry',
                 'line_ids': [
                     (0, 0, {
                         'name': f"Final EOSB Settlement: {self.employee_id.name}",
-                        'account_id': expense_acc.id if expense_acc else False,
+                        'account_id': expense_acc.id,
                         'debit': self.net_settlement_amount,
                         'credit': 0.0,
                     }),
                     (0, 0, {
                         'name': f"Settlement Payable: {self.employee_id.name}",
-                        'account_id': payable_acc.id if payable_acc else False,
+                        'account_id': payable_acc.id,
                         'debit': 0.0,
                         'credit': self.net_settlement_amount,
                     }),
@@ -576,17 +588,40 @@ class ContractorEmployeeExit(models.Model):
             })
             move.action_post()
 
-        # 2. Mark recovered employee advances as deducted at exit
+        # 2. Mark recovered employee advances sequentially up to actual deducted amount
         if 'contractor.employee.advance' in self.env and self.employee_advances_loans > 0:
+            remaining_ded = self.employee_advances_loans
             open_advances = self.env['contractor.employee.advance'].sudo().search([
                 ('employee_id', '=', self.employee_id.id),
                 ('state', 'in', ['approved', 'disbursed']),
-            ])
+            ], order='request_date asc, id asc')
             for adv in open_advances:
-                adv.write({
-                    'recovered_amount': adv.advance_amount,
-                    'state': 'deducted_at_exit',
-                })
+                if remaining_ded <= 0.005:
+                    break
+                cur_out = adv.outstanding_balance if 'outstanding_balance' in adv._fields else (adv.advance_amount - adv.recovered_amount)
+                apply_amt = min(remaining_ded, max(cur_out, 0.0))
+                if apply_amt <= 0.005:
+                    continue
+                new_rec = (adv.recovered_amount or 0.0) + apply_amt
+                remaining_ded -= apply_amt
+                vals_adv = {'recovered_amount': new_rec}
+                if new_rec + 0.01 >= (adv.advance_amount or 0.0):
+                    vals_adv['state'] = 'deducted_at_exit'
+                adv.write(vals_adv)
+
+        # 2b. Clear pending tool deductions recovered at exit
+        if self.damaged_lost_tool_deductions > 0:
+            self.employee_id.sudo().pending_tool_deduction_amount = max(
+                (self.employee_id.pending_tool_deduction_amount or 0.0) - self.damaged_lost_tool_deductions,
+                0.0,
+            )
+            if 'contractor.tool.custody' in self.env and self.employee_id.pending_tool_deduction_amount <= 0.005:
+                pending_tools = self.env['contractor.tool.custody'].sudo().search([
+                    ('deduction_status', '=', 'pending_recovery'),
+                    ('assignment_history_ids.employee_id', '=', self.employee_id.id),
+                ])
+                if pending_tools:
+                    pending_tools.write({'deduction_status': 'recovered'})
 
         # 3. Automatically revoke ERP user access
         if self.employee_id.user_id:

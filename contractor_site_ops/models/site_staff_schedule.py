@@ -2,7 +2,7 @@
 from datetime import timedelta
 from markupsafe import Markup
 from odoo import models, fields, api, _
-from odoo.exceptions import UserError, ValidationError
+from odoo.exceptions import AccessError, UserError, ValidationError
 
 
 class ContractorSiteSchedule(models.Model):

@@ -94,6 +94,7 @@
                                     <field name="tool_deductions"/>
                                     <field name="other_deductions"/>
                                     <field name="net_payable" class="fw-bold"/>
+                                    <field name="currency_id" column_invisible="1"/>
                                 </list>
                             </field>
                         </page>
@@ -263,6 +264,7 @@
                                     <field name="regular_pay"/>
                                     <field name="ot_pay"/>
                                     <field name="total_payable" class="fw-bold"/>
+                                    <field name="currency_id" column_invisible="1"/>
                                     <field name="is_released_worker"/>
                                     <field name="release_reason" invisible="not is_released_worker"/>
                                     <button name="action_release_worker"
@@ -428,6 +430,7 @@
                                     <field name="agency_invoiced_amount"/>
                                     <field name="variance_hours"/>
                                     <field name="variance_amount" class="fw-bold"/>
+                                    <field name="currency_id" column_invisible="1"/>
                                 </list>
                             </field>
                         </page>

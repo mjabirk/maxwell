@@ -42,7 +42,7 @@
         <field name="arch" type="xml">
             <graph string="DPR Compliance &amp; Submission Timeliness" type="bar">
                 <field name="project_id"/>
-                <field name="id" type="measure"/>
+                <field name="entry_count" type="measure"/>
             </graph>
         </field>
     </record>
@@ -431,7 +431,7 @@
         <field name="arch" type="xml">
             <graph string="48h Locked Entries Late Amendment Register" type="bar">
                 <field name="project_id"/>
-                <field name="res_id" type="measure"/>
+                <field name="entry_count" type="measure"/>
             </graph>
         </field>
     </record>
@@ -1431,7 +1431,7 @@
         <field name="name">contractor.report.labour.budget.variance.list</field>
         <field name="model">contractor.report.labour.budget.variance</field>
         <field name="arch" type="xml">
-            <list string="Site Labour Budget vs Actual Variance" decoration-danger="variance_pct &gt; 0" decoration-success="variance_pct &lt;= 0">
+            <list string="Site Labour Budget vs Actual Variance" create="false" edit="false" delete="false" decoration-danger="variance_pct &gt; 0" decoration-success="variance_pct &lt;= 0">
                 <field name="project_id"/>
                 <field name="budget_id"/>
                 <field name="baseline_budget" sum="Baseline"/>
@@ -1503,7 +1503,7 @@
         <field name="name">contractor.report.employee.advances.list</field>
         <field name="model">contractor.report.employee.advances</field>
         <field name="arch" type="xml">
-            <list string="Employee Advances &amp; Loans Ledger" decoration-warning="state == 'disbursed'" decoration-success="state in ('recovered', 'deducted_at_exit')">
+            <list string="Employee Advances &amp; Loans Ledger" create="false" edit="false" delete="false" decoration-warning="state == 'disbursed'" decoration-success="state in ('recovered', 'deducted_at_exit')">
                 <field name="name"/>
                 <field name="request_date"/>
                 <field name="employee_id"/>

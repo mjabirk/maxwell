@@ -31,7 +31,8 @@
                         ESTIMATION BREAKDOWN
                     </div>
 
-                    <t t-set="has_any_estimation" t-value="bool(doc_obj.est_labour_line_ids or doc_obj.est_material_line_ids or doc_obj.est_legal_line_ids or doc_obj.est_misc_line_ids)"/>
+                    <t t-set="est_doc" t-value="doc_obj.sudo()"/>
+                    <t t-set="has_any_estimation" t-value="bool(est_doc.est_labour_line_ids or est_doc.est_material_line_ids or est_doc.est_legal_line_ids or est_doc.est_misc_line_ids)"/>
                     <t t-if="not has_any_estimation">
                         <table class="o_ignore_layout_styling" style="width: 100%; border-collapse: collapse; border: 1px solid #000000; border-top: 0 none; font-family: 'Liberation Serif', 'Nimbus Roman', 'Times New Roman', Times, serif; font-size: 13px; color: #000000;">
                             <tbody>
@@ -45,7 +46,7 @@
                     </t>
 
                     <!-- Block 1: Labor Estimation -->
-                    <t t-if="doc_obj.est_labour_line_ids">
+                    <t t-if="est_doc.est_labour_line_ids">
                         <table class="o_ignore_layout_styling" style="width: 100%; border-collapse: collapse; border: 1px solid #000000; margin-top: 6px; page-break-inside: avoid; font-family: 'Liberation Serif', 'Nimbus Roman', 'Times New Roman', Times, serif; font-size: 12.5px; color: #000000;">
                             <thead>
                                 <tr>
@@ -62,11 +63,11 @@
                                 </tr>
                             </thead>
                             <tbody>
-                                <t t-foreach="doc_obj.est_labour_line_ids" t-as="line">
+                                <t t-foreach="est_doc.est_labour_line_ids" t-as="line">
                                     <tr>
                                         <td style="border: 1px solid #000000 !important; padding: 3px 6px; text-align: center;" t-out="line_index + 1"/>
-                                        <td style="border: 1px solid #000000 !important; padding: 3px 6px;" t-out="dict(line._fields['worker_category']._description_selection(line.env)).get(line.worker_category, '')"/>
-                                        <td style="border: 1px solid #000000 !important; padding: 3px 6px;" t-out="dict(line._fields['trade']._description_selection(line.env)).get(line.trade, '')"/>
+                                        <td style="border: 1px solid #000000 !important; padding: 3px 6px;"><span t-field="line.worker_category"/></td>
+                                        <td style="border: 1px solid #000000 !important; padding: 3px 6px;"><span t-field="line.trade"/></td>
                                         <td style="border: 1px solid #000000 !important; padding: 3px 6px;" t-out="line.role_designation or (line.employee_id.name if line.employee_id else '') or '-'"/>
                                         <td style="border: 1px solid #000000 !important; padding: 3px 6px; text-align: right;" t-out="('%.2f' % (line.estimated_hours or 0.0)) if line.calculation_mode == 'hours_rate' else 'Lump Sum'"/>
                                     </tr>
@@ -76,7 +77,7 @@
                     </t>
 
                     <!-- Block 2: Material Estimation -->
-                    <t t-if="doc_obj.est_material_line_ids">
+                    <t t-if="est_doc.est_material_line_ids">
                         <table class="o_ignore_layout_styling" style="width: 100%; border-collapse: collapse; border: 1px solid #000000; margin-top: 6px; page-break-inside: avoid; font-family: 'Liberation Serif', 'Nimbus Roman', 'Times New Roman', Times, serif; font-size: 12.5px; color: #000000;">
                             <thead>
                                 <tr>
@@ -93,7 +94,7 @@
                                 </tr>
                             </thead>
                             <tbody>
-                                <t t-foreach="doc_obj.est_material_line_ids" t-as="line">
+                                <t t-foreach="est_doc.est_material_line_ids" t-as="line">
                                     <tr>
                                         <td style="border: 1px solid #000000 !important; padding: 3px 6px; text-align: center;" t-out="line_index + 1"/>
                                         <td style="border: 1px solid #000000 !important; padding: 3px 6px;" t-out="line.product_id.display_name if line.product_id else 'Non-Catalog / Custom Item'"/>
@@ -107,7 +108,7 @@
                     </t>
 
                     <!-- Block 3: Legal, Permits & Statutory Requirements -->
-                    <t t-if="doc_obj.est_legal_line_ids">
+                    <t t-if="est_doc.est_legal_line_ids">
                         <table class="o_ignore_layout_styling" style="width: 100%; border-collapse: collapse; border: 1px solid #000000; margin-top: 6px; page-break-inside: avoid; font-family: 'Liberation Serif', 'Nimbus Roman', 'Times New Roman', Times, serif; font-size: 12.5px; color: #000000;">
                             <thead>
                                 <tr>
@@ -123,10 +124,10 @@
                                 </tr>
                             </thead>
                             <tbody>
-                                <t t-foreach="doc_obj.est_legal_line_ids" t-as="line">
+                                <t t-foreach="est_doc.est_legal_line_ids" t-as="line">
                                     <tr>
                                         <td style="border: 1px solid #000000 !important; padding: 3px 6px; text-align: center;" t-out="line_index + 1"/>
-                                        <td style="border: 1px solid #000000 !important; padding: 3px 6px;" t-out="dict(line._fields['fee_category']._description_selection(line.env)).get(line.fee_category, '')"/>
+                                        <td style="border: 1px solid #000000 !important; padding: 3px 6px;"><span t-field="line.fee_category"/></td>
                                         <td style="border: 1px solid #000000 !important; padding: 3px 6px;" t-out="line.description or '-'"/>
                                         <td style="border: 1px solid #000000 !important; padding: 3px 6px;" t-out="line.issuing_authority or '-'"/>
                                     </tr>
@@ -136,7 +137,7 @@
                     </t>
 
                     <!-- Block 4: Miscellaneous & Site Indirects -->
-                    <t t-if="doc_obj.est_misc_line_ids">
+                    <t t-if="est_doc.est_misc_line_ids">
                         <table class="o_ignore_layout_styling" style="width: 100%; border-collapse: collapse; border: 1px solid #000000; margin-top: 6px; page-break-inside: avoid; font-family: 'Liberation Serif', 'Nimbus Roman', 'Times New Roman', Times, serif; font-size: 12.5px; color: #000000;">
                             <thead>
                                 <tr>
@@ -151,10 +152,10 @@
                                 </tr>
                             </thead>
                             <tbody>
-                                <t t-foreach="doc_obj.est_misc_line_ids" t-as="line">
+                                <t t-foreach="est_doc.est_misc_line_ids" t-as="line">
                                     <tr>
                                         <td style="border: 1px solid #000000 !important; padding: 3px 6px; text-align: center;" t-out="line_index + 1"/>
-                                        <td style="border: 1px solid #000000 !important; padding: 3px 6px;" t-out="dict(line._fields['misc_category']._description_selection(line.env)).get(line.misc_category, '')"/>
+                                        <td style="border: 1px solid #000000 !important; padding: 3px 6px;"><span t-field="line.misc_category"/></td>
                                         <td style="border: 1px solid #000000 !important; padding: 3px 6px;" t-out="line.description or '-'"/>
                                     </tr>
                                 </t>

@@ -95,7 +95,9 @@ class ContractorVersionMixin(models.AbstractModel):
             real_id = rec._origin.id if rec._origin else (rec.id if isinstance(rec.id, int) else False)
             if real_id:
                 res_ids = [real_id]
-                if 'parent_quote_id' in rec._fields:
+                if hasattr(rec, '_get_revision_family_ids'):
+                    res_ids = rec._get_revision_family_ids() or res_ids
+                elif 'parent_quote_id' in rec._fields:
                     curr = rec.parent_quote_id
                     visited = {real_id}
                     while curr and curr.id and curr.id not in visited:
@@ -181,7 +183,7 @@ class ContractorVersionMixin(models.AbstractModel):
                     if acc_field in self._fields and getattr(self, acc_field):
                         clear_vals[acc_field] = False
             if clear_vals:
-                self.with_context(skip_estimation_sync=True).write(clear_vals)
+                self.with_context(skip_estimation_sync=True, bypass_state_lock=True).write(clear_vals)
 
             if 'message_ids' in self._fields and attachments:
                 msgs = self.sudo().message_ids.filtered(lambda m: m.attachment_ids & attachments)
@@ -1359,8 +1361,7 @@ class AccountMoveLine(models.Model):
                 is_invoice_or_bill = line.move_id.move_type in (
                     'out_invoice', 'out_refund', 'in_invoice', 'in_refund', 'out_receipt', 'in_receipt'
                 )
-                has_move_project = bool(line.move_id and line.move_id.project_id)
-                if is_invoice_or_bill or has_move_project:
+                if is_invoice_or_bill:
                     raise ValidationError(_(
                         "Project Code is strictly required on operational cost/revenue line '%s' (Account: %s - %s)."
                     ) % (line.name or account.name, account.code, account.name))
@@ -1485,6 +1486,12 @@ class AccountMove(models.Model):
                             if not cmd[2].get('project_id'):
                                 cmd[2]['project_id'] = proj_id
         return super().create(vals_list)
+
+    @api.constrains('date', 'invoice_date', 'project_id', 'is_legacy_import')
+    def _check_lines_operational_project_on_move_edit(self):
+        for move in self:
+            if move.line_ids:
+                move.line_ids._check_operational_project_required()
 
     def write(self, vals):
         if vals.get('is_legacy_import') and not (self.env.su or self.env.user.has_group('base.group_system')):

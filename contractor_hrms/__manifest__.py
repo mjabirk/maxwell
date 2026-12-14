@@ -8,15 +8,18 @@
 Contractor ERP Suite - HRMS, Payroll & Tool Custody
 ===================================================
 Comprehensive human resource and labor governance suite engineered for general, civil, and MEP contractors:
+
 - 3-Category Workforce Master: Permanent in-house staff, Temporary daily-wage operatives, and Manpower supply agency workers.
 - Effective-dated hourly labor rates with immutable history and manager reclassification controls.
 - Manpower agency SLA agreements with billing terms, capacity quotas, and attached contracts.
 - System overtime engine enforcing calendar-driven workday (1.25x), Friday (1.50x), and holiday (2.00x) multipliers.
 - Provisional labor cost tracking and documented retroactive labor cost adjustments (LCA).
 - 3-Track Payroll Engine:
+
     * Track 1: Permanent staff monthly payroll with unpaid leave deductions, site overtime, and maker-checker audit.
     * Track 2: Temporary operative wage settlements with shift-based pay and site release workflow.
     * Track 3: Manpower supply agency reconciliation with hard-stop blocking vendor bills when hours/costs mismatch ERP site attendance.
+
 - Personal hand and power tool custody register tracking full assignment chains, returns, damage/loss assessments, and wage deductions.
 - Leave salary calculator with statutory rate formulas, advance disbursements, and duplicate claim prevention.
 - Air ticket allowance tracking with contractual renewal cycles and early-release justifications.

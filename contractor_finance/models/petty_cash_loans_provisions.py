@@ -428,6 +428,12 @@ class ContractorPettyCashCount(models.Model):
         related='float_id.currency_id',
         readonly=True,
     )
+    company_id = fields.Many2one(
+        'res.company',
+        related='float_id.company_id',
+        store=True,
+        readonly=True,
+    )
     state = fields.Selection([
         ('draft', 'Recorded'),
         ('verified', 'Verified'),
@@ -440,7 +446,7 @@ class ContractorPettyCashCount(models.Model):
         string='Discrepancy Resolution Notes',
     )
 
-    @api.constrains('counted_by_id', 'custodian_id')
+    @api.constrains('counted_by_id', 'float_id')
     def _check_independent_auditor(self):
         for rec in self:
             if rec.counted_by_id and rec.custodian_id and rec.counted_by_id == rec.custodian_id:
@@ -764,35 +770,51 @@ class ContractorLoanFacility(models.Model):
     def _cron_accrue_loan_interest(self):
         """Monthly cron generating interest accrual entries across all active facilities."""
         today = fields.Date.context_today(self)
+        month_prefix = f"Interest Accrual "
+        month_tag = f"({today.strftime('%Y-%m')})"
         active_loans = self.search([('state', '=', 'active'), ('outstanding_balance', '>', 0)])
         for loan in active_loans:
-            monthly_interest = (loan.outstanding_balance * (loan.interest_rate_pct / 100.0)) / 12.0
+            monthly_interest = loan.currency_id.round((loan.outstanding_balance * (loan.interest_rate_pct / 100.0)) / 12.0)
             if monthly_interest <= 0 or not loan.interest_expense_account_id or not loan.loan_account_id:
                 continue
 
             journal = self.env['account.journal'].search([('type', '=', 'general'), ('company_id', '=', loan.company_id.id)], limit=1)
+            if not journal:
+                continue
+            ref_val = f"{month_prefix}{loan.name} {month_tag}"
+            existing = self.env['account.move'].search_count([
+                ('company_id', '=', loan.company_id.id),
+                ('state', '=', 'posted'),
+                '|',
+                ('ref', '=', ref_val),
+                ('ref', 'like', f"Interest Accrual {loan.name} ({today.strftime('%Y-%m')}%"),
+            ])
+            if existing:
+                continue
             try:
-                move = self.env['account.move'].create({
-                    'journal_id': journal.id if journal else False,
-                    'date': today,
-                    'ref': f"Interest Accrual {loan.name} ({today})",
-                    'move_type': 'entry',
-                    'line_ids': [
-                        (0, 0, {
-                            'name': f"Interest Accrual: {loan.name}",
-                            'account_id': loan.interest_expense_account_id.id,
-                            'debit': monthly_interest,
-                            'credit': 0.0,
-                        }),
-                        (0, 0, {
-                            'name': f"Interest Payable: {loan.name}",
-                            'account_id': loan.loan_account_id.id,
-                            'debit': 0.0,
-                            'credit': monthly_interest,
-                        }),
-                    ],
-                })
-                move.action_post()
+                with self.env.cr.savepoint():
+                    move = self.env['account.move'].with_company(loan.company_id).create({
+                        'journal_id': journal.id,
+                        'company_id': loan.company_id.id,
+                        'date': today,
+                        'ref': ref_val,
+                        'move_type': 'entry',
+                        'line_ids': [
+                            (0, 0, {
+                                'name': f"Interest Accrual: {loan.name}",
+                                'account_id': loan.interest_expense_account_id.id,
+                                'debit': monthly_interest,
+                                'credit': 0.0,
+                            }),
+                            (0, 0, {
+                                'name': f"Interest Payable: {loan.name}",
+                                'account_id': loan.loan_account_id.id,
+                                'debit': 0.0,
+                                'credit': monthly_interest,
+                            }),
+                        ],
+                    })
+                    move.action_post()
             except Exception:
                 continue
 
@@ -990,9 +1012,11 @@ class ContractorAccountingProvision(models.Model):
         if self.provision_account_id:
             lines = self.env['account.move.line'].search([
                 ('account_id', '=', self.provision_account_id.id),
+                ('company_id', '=', self.company_id.id),
+                ('date', '<=', eval_date),
                 ('parent_state', '=', 'posted'),
             ])
-            existing_bal = abs(sum(lines.mapped('balance')))
+            existing_bal = max(-sum(lines.mapped('balance')), 0.0)
 
         delta = max(total_eosb - existing_bal, 0.0)
         self.write({
@@ -1027,13 +1051,18 @@ class ContractorAccountingProvision(models.Model):
             raise AccessError(_("Access Denied: Only Accounting or Management users can post accounting provisions."))
         if self.state != 'approved':
             raise UserError(_("Provision must be approved prior to posting."))
+        if (self.amount or 0.0) <= 0.0:
+            raise UserError(_("Provision amount must be strictly positive prior to posting."))
+        if not self.journal_id or not self.expense_account_id or not self.provision_account_id:
+            raise UserError(_("Journal, Expense Account, and Provision Liability Account are required prior to posting."))
         if self.move_id:
             raise UserError(_("An accounting journal entry (%s) has already been posted for this provision.") % self.move_id.name)
         if 'contractor.period.close' in self.env:
             self.env['contractor.period.close']._check_period_not_locked(self.provision_date, self.company_id.id)
 
-        move = self.env['account.move'].create({
+        move = self.env['account.move'].with_company(self.company_id).create({
             'journal_id': self.journal_id.id,
+            'company_id': self.company_id.id,
             'date': self.provision_date,
             'ref': f"Provision {self.name} - {self.provision_type}",
             'move_type': 'entry',
@@ -1078,9 +1107,12 @@ class ContractorAccountingProvision(models.Model):
         if self.move_id:
             rev_moves = self.move_id._reverse_moves([{'date': rev_date, 'ref': _("Reversal of %s") % self.name}], cancel=False)
             rev_move = rev_moves[:1]
+            if rev_move and rev_move.state == 'draft':
+                rev_move.action_post()
         else:
-            rev_move = self.env['account.move'].create({
+            rev_move = self.env['account.move'].with_company(self.company_id).create({
                 'journal_id': self.journal_id.id,
+                'company_id': self.company_id.id,
                 'date': rev_date,
                 'ref': _("Reversal of Provision %s") % self.name,
                 'move_type': 'entry',
@@ -1292,6 +1324,14 @@ class ContractorEmployeeAdvance(models.Model):
     _inherit = ['mail.thread', 'mail.activity.mixin', 'contractor.state.lock.mixin', 'contractor.no.delete.mixin']
     _order = 'request_date desc, id desc'
 
+    def _get_state_lock_extra_allowed_fields(self, record):
+        extra = []
+        if record.state in ('hr_verified', 'approved'):
+            extra.append('disbursement_journal_id')
+        if record.state in ('submitted', 'hr_verified', 'approved', 'disbursed'):
+            extra.append('monthly_installment')
+        return tuple(extra)
+
     name = fields.Char(
         string='Advance Reference',
         required=True,
@@ -1462,9 +1502,14 @@ class ContractorEmployeeAdvance(models.Model):
             ('company_ids', 'in', self.company_id.ids),
         ], limit=1)
         credit_acc = journal.default_account_id if journal else False
-        if journal and receivable_acc and credit_acc and not self.account_move_id:
-            move = self.env['account.move'].create({
+        if not self.account_move_id:
+            if not journal or not credit_acc:
+                raise UserError(_("A Disbursement Cash/Bank Journal with a default account is required to disburse this employee advance."))
+            if not receivable_acc:
+                raise UserError(_("No Employee Advance Receivable/Current Asset account found for company '%s'.") % self.company_id.name)
+            move = self.env['account.move'].with_company(self.company_id).create({
                 'journal_id': journal.id,
+                'company_id': self.company_id.id,
                 'date': fields.Date.context_today(self),
                 'ref': f"Emp Advance {self.name} - {self.employee_id.name}",
                 'move_type': 'entry',

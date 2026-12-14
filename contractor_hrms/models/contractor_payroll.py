@@ -202,7 +202,16 @@ class ContractorPayrollRun(models.Model):
             ])
             for lv in leaves:
                 if lv.work_entry_type_id.unpaid or 'unpaid' in lv.work_entry_type_id.name.lower():
-                    unpaid_days += lv.number_of_days
+                    lv_start = lv.request_date_from or fields.Date.to_date(lv.date_from)
+                    lv_end = lv.request_date_to or fields.Date.to_date(lv.date_to)
+                    if lv_start and lv_end and (lv_start < self.date_start or lv_end > self.date_end):
+                        ov_start = max(lv_start, self.date_start)
+                        ov_end = min(lv_end, self.date_end)
+                        ov_days = max((ov_end - ov_start).days + 1, 0)
+                        tot_span = max((lv_end - lv_start).days + 1, 1)
+                        unpaid_days += min((lv.number_of_days or ov_days) * (ov_days / tot_span), ov_days)
+                    else:
+                        unpaid_days += lv.number_of_days
 
             unpaid_deduction = (gross / days_in_period * unpaid_days) if days_in_period > 0 else 0.0
 
@@ -212,6 +221,7 @@ class ContractorPayrollRun(models.Model):
                 ('attendance_date', '>=', self.date_start),
                 ('attendance_date', '<=', self.date_end),
                 ('attendance_status', 'in', ['present', 'unscheduled_addition']),
+                ('attendance_id.state', '=', 'pm_approved'),
                 ('ot_approved', '=', True),
             ])
             ot_hours = sum(atn_lines.mapped('overtime_hours'))
@@ -256,6 +266,8 @@ class ContractorPayrollRun(models.Model):
 
     def action_hr_prepare(self):
         self.ensure_one()
+        if self.state != 'draft':
+            raise UserError(_("Only Draft payroll runs can be prepared by HR."))
         if not (self.env.su or self.env.user.has_group('contractor_core.group_contractor_hr_officer')):
             raise AccessError(_("Access Denied: Only HR Officers or Managers can submit payroll runs."))
         if not self.line_ids:
@@ -273,6 +285,8 @@ class ContractorPayrollRun(models.Model):
 
     def action_accountant_approve(self):
         self.ensure_one()
+        if self.state != 'hr_prepared':
+            raise UserError(_("Payroll run must be in HR Prepared state before Accountant approval."))
         if not (self.env.user.has_group('contractor_core.group_contractor_senior_accountant') or self.env.user.has_group('contractor_core.group_contractor_accountant')):
             raise UserError(_("Access Denied: Only a Senior Accountant or Accountant can approve payroll calculations."))
         self.write({
@@ -418,6 +432,13 @@ class ContractorPayrollRun(models.Model):
         for line in self.line_ids:
             if line.tool_deductions > 0:
                 line.employee_id.pending_tool_deduction_amount = max(line.employee_id.pending_tool_deduction_amount - line.tool_deductions, 0.0)
+                if 'contractor.tool.custody' in self.env and line.employee_id.pending_tool_deduction_amount <= 0.005:
+                    pending_tools = self.env['contractor.tool.custody'].sudo().search([
+                        ('deduction_status', '=', 'pending_recovery'),
+                        ('assignment_history_ids.employee_id', '=', line.employee_id.id),
+                    ])
+                    if pending_tools:
+                        pending_tools.write({'deduction_status': 'recovered'})
             if line.other_deductions > 0 and 'contractor.employee.advance' in self.env:
                 remaining_to_apply = line.other_deductions
                 advances = self.env['contractor.employee.advance'].sudo().search([
@@ -813,8 +834,16 @@ class ContractorTempWageSettlement(models.Model):
 
     def action_hr_prepare(self):
         self.ensure_one()
-        if not (self.env.su or self.env.user.has_group('contractor_core.group_contractor_hr_officer')):
-            raise AccessError(_("Access Denied: Only HR Officers or Managers can prepare temporary wage settlements."))
+        if self.state != 'draft':
+            raise UserError(_("Only Draft wage settlements can be prepared and submitted."))
+        allowed_groups = (
+            'contractor_core.group_contractor_site_engineer',
+            'contractor_core.group_contractor_project_manager',
+            'contractor_core.group_contractor_hr_officer',
+            'contractor_core.group_contractor_manager',
+        )
+        if not (self.env.su or any(self.env.user.has_group(g) for g in allowed_groups)):
+            raise AccessError(_("Access Denied: Only Site Engineers, Project Managers, HR Officers, or Managers can submit wage settlements."))
         if not self.line_ids:
             raise UserError(_("Please compute wage lines before proceeding."))
         self.write({
@@ -824,6 +853,8 @@ class ContractorTempWageSettlement(models.Model):
 
     def action_accountant_approve(self):
         self.ensure_one()
+        if self.state != 'hr_prepared':
+            raise UserError(_("Temporary wage settlement must be in Prepared state before Accountant approval."))
         if not (self.env.user.has_group('contractor_core.group_contractor_senior_accountant') or self.env.user.has_group('contractor_core.group_contractor_accountant')):
             raise UserError(_("Access Denied: Only Accountants can verify wage settlements."))
         self.write({
@@ -940,14 +971,24 @@ class ContractorTempWageSettlement(models.Model):
                     "Duplicate Settlement Hard-Stop: One or more site attendance shifts were already settled in '%s'."
                 ) % already_settled[0].temp_settlement_id.name)
 
+        # Check tool clearance for released workers BEFORE creating/posting any JE
+        for line in self.line_ids:
+            if line.is_released_worker and line.employee_id.assigned_tool_count > 0:
+                raise UserError(_(
+                    "Tool Custody Clearance Hard-Stop:\n\n"
+                    "Cannot release temporary worker '%s' because %d tool(s) remain assigned in field custody.\n"
+                    "All tools must be returned or assessed for deduction before worker release."
+                ) % (line.employee_id.name, line.employee_id.assigned_tool_count))
+
         # Clear DCP accruals first to eliminate P&L double-entry; book only unaccrued variance to expense
         accrual_acc = getattr(self.company_id, 'default_cost_accrual_account_id', False)
         posted_att = matched_att.filtered(
             lambda a: a.attendance_id.cost_posting_id and a.attendance_id.cost_posting_id.state == 'posted'
         )
         accrued_amt = sum(posted_att.mapped('calculated_labour_cost'))
-        clear_amt = min(accrued_amt, self.total_wage_payable) if (accrual_acc and accrued_amt > 0.005) else 0.0
-        unaccrued_amt = round(self.total_wage_payable - clear_amt, 2)
+        total_net = round(self.total_wage_payable or 0.0, 2)
+        clear_amt = round(min(accrued_amt, total_net), 2) if (accrual_acc and accrued_amt > 0.005) else 0.0
+        unaccrued_amt = round(total_net - clear_amt, 2)
 
         move_lines = []
         if clear_amt > 0.005:
@@ -963,16 +1004,24 @@ class ContractorTempWageSettlement(models.Model):
             for l in self.line_ids:
                 p = l.project_id or self.project_id
                 proj_totals[p] = proj_totals.get(p, 0.0) + (l.total_payable or 0.0)
-            total_pos = sum(v for v in proj_totals.values() if v > 0) or self.total_wage_payable
-            allocated = 0.0
+            total_pos = sum(v for v in proj_totals.values() if v > 0) or total_net
             proj_items = [item for item in proj_totals.items() if item[1] > 0]
             if not proj_items:
                 proj_items = [(self.project_id, unaccrued_amt)]
+            exp_shares = []
+            allocated = 0.0
             for idx, (proj, amt) in enumerate(proj_items):
                 share_amt = round(unaccrued_amt - allocated, 2) if idx == len(proj_items) - 1 else round(unaccrued_amt * (amt / total_pos), 2)
                 allocated += share_amt
-                if share_amt <= 0.005:
-                    continue
+                if share_amt > 0.005:
+                    exp_shares.append([proj, share_amt])
+            if not exp_shares:
+                exp_shares = [[self.project_id, unaccrued_amt]]
+            else:
+                diff = round(unaccrued_amt - sum(s[1] for s in exp_shares), 2)
+                if diff:
+                    exp_shares[-1][1] = round(exp_shares[-1][1] + diff, 2)
+            for proj, share_amt in exp_shares:
                 exp_line = {
                     'name': f"Temporary Wages: {self.name} ({proj.name if proj else 'Multi-Project'})",
                     'account_id': wage_exp.id,
@@ -989,7 +1038,7 @@ class ContractorTempWageSettlement(models.Model):
             'name': f"Temporary Wages Payable: {self.name}",
             'account_id': cash_or_payable.id,
             'debit': 0.0,
-            'credit': self.total_wage_payable,
+            'credit': total_net,
         }))
 
         scope_label = self.project_id.name if self.project_id else _('Multi-Project')
@@ -1004,18 +1053,12 @@ class ContractorTempWageSettlement(models.Model):
         if matched_att:
             matched_att.sudo().with_context(bypass_state_lock=True).write({'temp_settlement_id': self.id})
 
-        # Check for released workers: enforce tool clearance & deactivate employee + ERP user
+        # Deactivate released workers & ERP users
         for line in self.line_ids:
             if line.is_released_worker:
-                if line.employee_id.assigned_tool_count > 0:
-                    raise UserError(_(
-                        "Tool Custody Clearance Hard-Stop:\n\n"
-                        "Cannot release temporary worker '%s' because %d tool(s) remain assigned in field custody.\n"
-                        "All tools must be returned or assessed for deduction before worker release."
-                    ) % (line.employee_id.name, line.employee_id.assigned_tool_count))
                 if line.employee_id.user_id:
                     line.employee_id.user_id.sudo().write({'active': False})
-                line.employee_id.active = False
+                line.employee_id.sudo().with_context(skip_tool_clearance_check=True).write({'active': False})
 
         self.write({
             'state': 'released',
@@ -1299,7 +1342,12 @@ class ContractorAgencyReconciliation(models.Model):
             v_amt = (rec.agency_invoiced_amount or 0.0) - tot_c
             rec.variance_hours = v_hrs
             rec.variance_amount = v_amt
-            rec.has_variance = (abs(v_hrs) > 0.5 or abs(v_amt) > 1.0)
+            has_line_disc = any(
+                abs((l.agency_invoiced_hours or 0.0) - (l.erp_hours or 0.0)) > 0.5
+                or abs((l.agency_invoiced_amount or 0.0) - (l.erp_cost or 0.0)) > 1.0
+                for l in rec.line_ids
+            )
+            rec.has_variance = (abs(v_hrs) > 0.5 or abs(v_amt) > 1.0 or has_line_disc)
 
     @api.onchange('vendor_bill_id')
     def _onchange_vendor_bill(self):
@@ -1444,20 +1492,54 @@ class ContractorAgencyReconciliation(models.Model):
             ('attendance_id.state', '=', 'pm_approved'),
             ('employee_id', 'in', self.line_ids.mapped('employee_id').ids),
         ]) if self.line_ids else self.env['contractor.site.attendance.line']
-        proj = att_lines[:1].attendance_id.project_id if att_lines else self.env['project.project'].search([('company_id', '=', self.company_id.id)], limit=1)
 
-        inv_line_vals = {
-            'name': f"Manpower Supply Billing: {self.name} ({self.date_start} to {self.date_end})",
-            'account_id': exp_acc.id,
-            'quantity': 1.0,
-            'price_unit': bill_amount,
-        }
-        if proj:
-            inv_line_vals['project_id'] = proj.id
-            if proj.account_id:
-                inv_line_vals['analytic_distribution'] = {str(proj.account_id.id): 100.0}
-        if 'cost_head' in self.env['account.move.line']._fields:
-            inv_line_vals['cost_head'] = 'labour'
+        inv_lines_cmds = []
+        primary_proj = False
+        has_cost_head = 'cost_head' in self.env['account.move.line']._fields
+        proj_costs = {}
+        for al in att_lines:
+            p = al.attendance_id.project_id
+            if p:
+                proj_costs[p] = proj_costs.get(p, 0.0) + (al.calculated_labour_cost or 0.0)
+        if proj_costs:
+            tot_cost = sum(v for v in proj_costs.values() if v > 0) or bill_amount
+            items = [(p, c) for p, c in proj_costs.items() if c > 0] or [(next(iter(proj_costs)), bill_amount)]
+            primary_proj = items[0][0]
+            allocated = 0.0
+            for idx, (proj, cost_val) in enumerate(items):
+                share = round(bill_amount - allocated, 2) if idx == len(items) - 1 else round(bill_amount * (cost_val / tot_cost), 2)
+                allocated += share
+                if share <= 0.005:
+                    continue
+                lvals = {
+                    'name': f"Manpower Supply Billing: {self.name} - {proj.name} ({self.date_start} to {self.date_end})",
+                    'account_id': exp_acc.id,
+                    'quantity': 1.0,
+                    'price_unit': share,
+                    'project_id': proj.id,
+                }
+                if proj.account_id:
+                    lvals['analytic_distribution'] = {str(proj.account_id.id): 100.0}
+                if has_cost_head:
+                    lvals['cost_head'] = 'labour'
+                inv_lines_cmds.append((0, 0, lvals))
+
+        if not inv_lines_cmds:
+            proj = att_lines[:1].attendance_id.project_id if att_lines else self.env['project.project'].search([('company_id', '=', self.company_id.id)], limit=1)
+            primary_proj = proj
+            lvals = {
+                'name': f"Manpower Supply Billing: {self.name} ({self.date_start} to {self.date_end})",
+                'account_id': exp_acc.id,
+                'quantity': 1.0,
+                'price_unit': bill_amount,
+            }
+            if proj:
+                lvals['project_id'] = proj.id
+                if proj.account_id:
+                    lvals['analytic_distribution'] = {str(proj.account_id.id): 100.0}
+            if has_cost_head:
+                lvals['cost_head'] = 'labour'
+            inv_lines_cmds.append((0, 0, lvals))
 
         bill_vals = {
             'move_type': 'in_invoice',
@@ -1466,10 +1548,10 @@ class ContractorAgencyReconciliation(models.Model):
             'company_id': self.company_id.id,
             'invoice_date': self.date_end or fields.Date.context_today(self),
             'ref': self.name,
-            'invoice_line_ids': [(0, 0, inv_line_vals)],
+            'invoice_line_ids': inv_lines_cmds,
         }
-        if proj:
-            bill_vals['project_id'] = proj.id
+        if primary_proj:
+            bill_vals['project_id'] = primary_proj.id
         bill = self.env['account.move'].create(bill_vals)
         self.with_context(bypass_state_lock=True).write({'vendor_bill_id': bill.id})
         self.message_post(
@@ -1553,7 +1635,7 @@ class AccountMoveAgencyReconciliation(models.Model):
                 # Check if there is an agency reconciliation linked or if partner is an agency
                 recons = self.env['contractor.agency.reconciliation'].search([
                     ('vendor_bill_id', '=', move.id),
-                    ('state', '=', 'discrepancy_flagged'),
+                    ('state', 'in', ('draft', 'discrepancy_flagged', 'declined')),
                 ])
                 if recons:
                     rec = recons[0]

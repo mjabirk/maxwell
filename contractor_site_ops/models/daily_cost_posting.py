@@ -310,7 +310,7 @@ class ContractorDailyCostPosting(models.Model):
     def action_post_to_budget_and_accounts(self):
         """Generates project-tagged journal entry and updates project master budget actuals."""
         self.ensure_one()
-        if not (self.env.user.has_group('contractor_core.group_contractor_accountant') or self.env.user.has_group('contractor_core.group_contractor_manager')):
+        if not (self.env.su or self.env.user.has_group('contractor_core.group_contractor_accountant') or self.env.user.has_group('contractor_core.group_contractor_manager')):
             raise UserError(_("Access Denied: Only Contractor Accountants or Managers can post daily project costs."))
 
         if self.state != 'draft':
@@ -340,11 +340,19 @@ class ContractorDailyCostPosting(models.Model):
             ('internal_group', '=', 'expense'),
             ('company_ids', 'in', self.company_id.ids),
         ], limit=1)
+        if not expense_acc and not (
+            self.company_id.default_material_expense_account_id
+            and self.company_id.default_labour_expense_account_id
+            and self.company_id.default_subcontractor_expense_account_id
+        ):
+            raise UserError(_("Please configure a Default Expense Account for company '%s' before posting daily costs.") % self.company_id.name)
 
         wip_acc = self.company_id.default_cost_accrual_account_id or self.env['account.account'].search([
-            ('account_type', 'in', ['liability_current', 'equity']),
+            ('account_type', 'in', ['liability_current', 'liability_non_current']),
             ('company_ids', 'in', self.company_id.ids),
-        ], limit=1) or expense_acc
+        ], limit=1)
+        if not wip_acc:
+            raise UserError(_("Please configure a Default Cost Accrual Liability Account for company '%s' before posting daily costs.") % self.company_id.name)
 
         material_exp_acc = self.company_id.default_material_expense_account_id or expense_acc
         stock_val_acc = self.company_id.default_stock_valuation_account_id or wip_acc
@@ -358,6 +366,8 @@ class ContractorDailyCostPosting(models.Model):
             ('subcontractor', 'Daily Subcontractor Accrual', self.subcontractor_cost_total, subcon_exp_acc),
         ):
             if cat_amt > 0.0:
+                if not deb_acc:
+                    raise UserError(_("Please configure an expense account for %s before posting daily costs.") % cat_label)
                 move_lines.append((0, 0, {
                     'name': f"[DCP] {cat_label}: {self.project_id.name} ({self.cost_date})",
                     'account_id': deb_acc.id,
@@ -729,9 +739,20 @@ class ContractorCostCorrectionRequest(models.Model):
             raise UserError(_("Please document the site rectification actions taken (minimum 10 characters)."))
 
         self.state = 'rectified'
+        posting = self.cost_posting_id
+        # If the posting had an already-posted JE, reverse it cleanly so the rectified posting can be re-posted without GL desync
+        if posting.account_move_id:
+            old_move = posting.account_move_id
+            if old_move.state == 'posted':
+                old_move._reverse_moves([{
+                    'date': fields.Date.context_today(self),
+                    'ref': f"DCP Rectification Reversal: {old_move.name} ({self.name})",
+                }], cancel=True)
+            posting.sudo().with_context(bypass_cost_posting_source_check=True).write({'account_move_id': False})
+
         # Re-sync posting lines
-        self.cost_posting_id._sync_cost_lines()
-        self.cost_posting_id.state = 'draft'
+        posting._sync_cost_lines()
+        posting.sudo().with_context(bypass_cost_posting_source_check=True).write({'state': 'draft'})
 
         self.message_post(
             body=Markup(_("<strong>Rectified by PM:</strong> Site figures adjusted. Daily Cost Posting re-synced.<br/>Notes: %s")) % self.pm_response,
@@ -748,7 +769,8 @@ class ContractorCostCorrectionRequest(models.Model):
             raise UserError(_("Please provide technical justification for rejecting the accountant request (minimum 10 characters)."))
 
         self.state = 'rejected'
-        self.cost_posting_id.state = 'draft'
+        target_state = 'posted' if (self.cost_posting_id.account_move_id and self.cost_posting_id.account_move_id.state == 'posted') else 'draft'
+        self.cost_posting_id.sudo().with_context(bypass_cost_posting_source_check=True).write({'state': target_state})
 
         self.message_post(
             body=Markup(_("<strong>Rejected by PM:</strong> Operational figures sustained.<br/>Justification: %s")) % self.pm_response,

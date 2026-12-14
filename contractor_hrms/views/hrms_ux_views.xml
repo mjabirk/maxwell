@@ -162,7 +162,7 @@
                         string="Log Bulk Dispute"
                         type="object"
                         class="btn-warning"
-                        invisible="discrepancy_line_count == 0"/>
+                        invisible="discrepancy_line_count == 0 or state not in ('draft', 'discrepancy_flagged')"/>
             </xpath>
             <xpath expr="//field[@name='name']" position="after">
                 <field name="discrepancy_line_count" invisible="1"/>

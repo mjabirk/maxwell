@@ -30,7 +30,7 @@
               name="Finance &amp; Profitability"
               parent="menu_contractor_reports_root"
               sequence="40"
-              groups="contractor_core.group_contractor_accountant,contractor_core.group_contractor_senior_accountant,contractor_core.group_contractor_manager,base.group_system"/>
+              groups="contractor_core.group_contractor_project_manager,contractor_core.group_contractor_accountant,contractor_core.group_contractor_senior_accountant,contractor_core.group_contractor_manager,base.group_system"/>
 
     <!-- Group A: Sales, CRM & Variations -->
     <menuitem id="menu_contractor_report_lead_funnel" name="Lead Pipeline Funnel Analysis" parent="menu_contractor_reports_sales" action="action_contractor_report_lead_funnel" sequence="10" groups="contractor_core.group_contractor_sales_admin,contractor_core.group_contractor_accountant,contractor_core.group_contractor_manager,base.group_system"/>

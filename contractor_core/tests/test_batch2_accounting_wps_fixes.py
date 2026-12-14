@@ -401,8 +401,9 @@ class TestBatch2AccountingWpsFixes(TransactionCase):
         self.assertEqual(ob_ot.state, 'rejected')
 
         # 2. WPS SIF allowance summation test
+        sponsor_partner = self.env['res.partner'].create({'name': 'B2 WPS Sponsor Co'})
         sponsor_bank = self.env['res.partner.bank'].create({
-            'partner_id': self.company.partner_id.id,
+            'partner_id': sponsor_partner.id,
             'account_number': '0011223344',
             'bank_name': 'QNB Test',
             'bank_bic': 'QNBAQAQA',
@@ -414,7 +415,7 @@ class TestBatch2AccountingWpsFixes(TransactionCase):
             'bank_bic': 'QNBAQAQA',
         })
         sponsor = self.env['hr.wps.sponsor'].create({
-            'partner_id': self.company.partner_id.id,
+            'partner_id': sponsor_partner.id,
             'bank_account_id': sponsor_bank.id,
             'employer_eid': 'EID12345',
             'payer_eid': 'PEID12345',

@@ -225,8 +225,6 @@ class ProjectProject360Ux(models.Model):
                 if not budget and 'is_active' in Budget._fields:
                     budget = Budget.sudo().search([('project_id', '=', proj.id)], limit=1, order='id desc')
                 if budget:
-                    if hasattr(budget.line_ids, '_compute_line_consumption'):
-                        budget.line_ids.sudo()._compute_line_consumption()
                     if BudgetLine is not None and 'total_approved_budget' in BudgetLine._fields:
                         approved_budget = sum(budget.line_ids.mapped('total_approved_budget'))
                         committed = sum(budget.line_ids.mapped('committed_amount'))
@@ -247,12 +245,15 @@ class ProjectProject360Ux(models.Model):
 
             billed = 0.0
             if AccountMove is not None and 'project_id' in AccountMove._fields:
-                invs = AccountMove.sudo().search([
+                inv_dom = [
                     ('project_id', '=', proj.id),
-                    ('move_type', '=', 'out_invoice'),
+                    ('move_type', 'in', ('out_invoice', 'out_refund')),
                     ('state', '=', 'posted'),
-                ])
-                billed = sum(invs.mapped('amount_untaxed'))
+                ]
+                if 'is_retention_release_move' in AccountMove._fields:
+                    inv_dom.append(('is_retention_release_move', '=', False))
+                invs = AccountMove.sudo().search(inv_dom)
+                billed = sum(invs.mapped('amount_untaxed_signed'))
 
             client_retention_held = 0.0
             subcontractor_retention_held = 0.0

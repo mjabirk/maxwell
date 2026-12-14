@@ -188,6 +188,8 @@ class ContractorToolAsset(models.Model):
     def action_return_tool(self, return_condition='good', notes=''):
         """Storekeeper acknowledges tool return, logs physical condition, and triggers liability if damaged/lost."""
         self.ensure_one()
+        if self.status != 'assigned':
+            raise UserError(_("Only tools currently Assigned in field custody can be returned to store."))
         active_lines = self.assignment_history_ids.filtered(lambda l: not l.returned_date)
         prev_emp = self.current_employee_id
 
@@ -270,6 +272,12 @@ class ContractorToolAsset(models.Model):
         self.ensure_one()
         if not self.env.user.has_group('contractor_core.group_contractor_manager'):
             raise UserError(_("Access Denied: Only a Contractor Manager can authorize tool damage deductions."))
+        if self.deduction_status in ('pending_recovery', 'recovered'):
+            raise UserError(_("A tool liability deduction has already been booked (%s) for '%s'.") % (
+                self.deduction_status, self.display_name
+            ))
+        if (amount or 0.0) <= 0.0:
+            raise UserError(_("Deduction amount must be strictly greater than zero."))
 
         # Identify custodian from last return line
         last_line = self.assignment_history_ids.sorted('id', reverse=True)

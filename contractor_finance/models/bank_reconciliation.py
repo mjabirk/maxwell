@@ -154,11 +154,15 @@ class ContractorBankReconciliation(models.Model):
             gl_bal = 0.0
             if account:
                 moves = self.env['account.move.line'].search([
+                    ('company_id', '=', rec.company_id.id),
                     ('account_id', '=', account.id),
                     ('date', '<=', rec.statement_date),
                     ('parent_state', '=', 'posted'),
                 ])
-                gl_bal = sum(moves.mapped('balance'))
+                if rec.journal_id.currency_id and rec.journal_id.currency_id != rec.company_id.currency_id:
+                    gl_bal = sum(moves.mapped('amount_currency'))
+                else:
+                    gl_bal = sum(moves.mapped('balance'))
 
             rec.gl_balance = gl_bal
 
@@ -185,6 +189,8 @@ class ContractorBankReconciliation(models.Model):
     def action_fetch_unreconciled_items(self):
         """Pulls un-reconciled posted bank payments up to the statement cutoff date."""
         self.ensure_one()
+        if self.state not in ('draft', 'rejected'):
+            raise UserError(_("Unreconciled items can only be refreshed on Draft or Rejected reconciliations."))
         payments = self.env['account.payment'].search([
             ('journal_id', '=', self.journal_id.id),
             ('date', '<=', self.statement_date),
@@ -212,6 +218,8 @@ class ContractorBankReconciliation(models.Model):
     def action_submit(self):
         """Step 1 (Maker): Accountant finalizes matching and submits for audit."""
         self.ensure_one()
+        if self.state != 'draft':
+            raise UserError(_("Only Draft reconciliations can be submitted for review."))
         if not (self.env.user.has_group('contractor_core.group_contractor_accountant') or self.env.user.has_group('contractor_core.group_contractor_senior_accountant')):
             raise UserError(_("Access Denied: Only an Accountant can prepare bank reconciliations."))
 
@@ -229,6 +237,8 @@ class ContractorBankReconciliation(models.Model):
     def action_approve(self):
         """Step 2 (Checker): Senior Accountant / Manager audits and certifies bank reconciliation."""
         self.ensure_one()
+        if self.state != 'submitted':
+            raise UserError(_("Only Submitted reconciliations can be approved."))
         if not (self.env.user.has_group('contractor_core.group_contractor_senior_accountant') or self.env.user.has_group('contractor_core.group_contractor_manager')):
             raise UserError(_("Access Denied: Only a Senior Accountant or Manager can review and certify bank reconciliations."))
 
@@ -259,6 +269,8 @@ class ContractorBankReconciliation(models.Model):
 
     def action_reject(self):
         self.ensure_one()
+        if self.state != 'submitted':
+            raise UserError(_("Only Submitted reconciliations can be rejected."))
         if not (self.env.su or self.env.user.has_group('contractor_core.group_contractor_senior_accountant')):
             raise AccessError(_("Access Denied: Only a Senior Accountant or Manager can reject bank reconciliations."))
         self.write({'state': 'rejected'})

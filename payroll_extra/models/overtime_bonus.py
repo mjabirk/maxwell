@@ -117,7 +117,7 @@ class OvertimeBonus(models.Model):
             if not ot_bonus.date_from:
                 continue
             cal_tz = getattr(ot_bonus.employee_id.resource_calendar_id, 'tz', False) if ot_bonus.employee_id.resource_calendar_id else False
-            tz_name = self._context.get('tz') or self.env.user.tz or cal_tz or 'UTC'
+            tz_name = self.env.context.get('tz') or self.env.user.tz or cal_tz or 'UTC'
             context_tz = pytz.timezone(tz_name)
             dt_val = ot_bonus.date_from
             if dt_val.tzinfo is None:

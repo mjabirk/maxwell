@@ -19,7 +19,7 @@
             <FileInput
                 acceptedFileExtensions="'image/*'"
                 capture="'environment'"
-                multiUpload="true"
+                multiUpload="this.props.multiUpload"
                 onUpload.bind="this.props.onFileUploaded"
                 resId="this.props.record.resId or 0"
                 resModel="this.props.record.resModel"

@@ -5,7 +5,7 @@
     <!-- Used by Sales Order, Purchase Order, and Customer Invoice / Bill       -->
     <!-- ====================================================================== -->
     <template id="maxwell_unified_document_layout">
-        <t t-set="company" t-value="(doc_obj.company_id if doc_obj and 'company_id' in doc_obj._fields and doc_obj.company_id else res_company) or env.company"/>
+        <t t-set="company" t-value="(doc_obj.company_id if doc_obj and doc_obj.company_id else res_company) or env.company"/>
         <t t-set="company" t-value="company.with_context(lang=doc_obj.env.context.get('lang') or env.context.get('lang'))"/>
 
         <!-- 1. REAL REPEATING PAGE HEADER (Document Layout Configuration: company.logo) -->
@@ -156,7 +156,7 @@
                     <t t-set="sl_no" t-value="0"/>
                     <t t-set="visual_lines" t-value="0"/>
                     <t t-foreach="report_lines" t-as="line">
-                        <t t-set="desc_text" t-value="(line.label if 'label' in line._fields else line.name) or ''"/>
+                        <t t-set="desc_text" t-value="line.name or ''"/>
                         <t t-set="line_breaks" t-value="desc_text.count('\n') + 1"/>
                         <t t-set="visual_lines" t-value="visual_lines + line_breaks"/>
                         <t t-if="line.display_type in (False, 'product')">
@@ -166,8 +166,7 @@
                                     <span t-out="sl_no"/>
                                 </td>
                                 <td style="border-top: 0 none !important; border-bottom: 0 none !important; border-left: 1px solid #000000 !important; border-right: 1px solid #000000 !important; padding: 2px 6px; text-align: left; vertical-align: top;">
-                                    <span t-if="'label' in line._fields" t-field="line.label"/>
-                                    <span t-else="" t-field="line.name"/>
+                                    <span t-field="line.name"/>
                                 </td>
                                 <td style="border-top: 0 none !important; border-bottom: 0 none !important; border-left: 1px solid #000000 !important; border-right: 1px solid #000000 !important; padding: 2px 4px; text-align: center; vertical-align: top;">
                                     <span t-if="line.product_uom_id" t-out="line.product_uom_id.name"/>
@@ -216,7 +215,7 @@
             </table>
 
             <!-- 5. SUB TOTAL QAR & AMOUNT IN WORDS BOX -->
-            <t t-set="totals_info" t-value="doc_obj._get_maxwell_invoice_totals()"/>
+            <t t-set="totals_info" t-value="doc_obj._get_maxwell_invoice_totals(include_payments=bool(include_payments))"/>
             <t t-set="has_ret" t-value="totals_info['has_retention']"/>
             <t t-set="ret_amt" t-value="totals_info['retention_amount']"/>
             <t t-set="net_due_after_ret" t-value="totals_info['net_payable_after_retention']"/>
@@ -288,7 +287,7 @@
                     <tr style="background-color: #e8e8e8; height: 24px; border: 0 none !important;">
                         <td style="border: 1px solid #000000 !important; background-color: #e8e8e8; padding: 4px 8px; text-align: left;">
                             <span style="font-weight: bold;">Amount In Words<t t-if="totals_info['words_suffix']"> (<t t-out="totals_info['words_suffix']"/>)</t>: </span>
-                            <span t-out="doc_obj._get_maxwell_amount_in_words()"/>
+                            <span t-out="doc_obj._get_maxwell_amount_in_words(include_payments=bool(include_payments))"/>
                         </td>
                         <td style="border: 1px solid #000000 !important; background-color: #e8e8e8; padding: 4px 6px; text-align: right; font-weight: bold;">
                             &#160;
@@ -383,6 +382,7 @@
         <t t-set="work_completed_val" t-value="o.work_completed_date.strftime('%d/%m/%Y') if o.work_completed_date else ''"/>
         <t t-set="payment_due_val" t-value="o.invoice_date_due.strftime('%d/%m/%Y') if o.invoice_date_due else ''"/>
         <t t-set="report_lines" t-value="o.invoice_line_ids.filtered(lambda l: l.display_type in (False, 'product', 'line_section', 'line_subsection', 'line_note'))"/>
+        <t t-set="include_payments" t-value="bool(print_with_payments)"/>
         <t t-call="maxwell_custom.maxwell_unified_document_layout"/>
     </template>
 
@@ -421,6 +421,7 @@
         <t t-set="work_completed_val" t-value="doc.work_completed_date.strftime('%d/%m/%Y') if doc.work_completed_date else (doc.commitment_date.strftime('%d/%m/%Y') if doc.commitment_date else '')"/>
         <t t-set="payment_due_val" t-value="doc.payment_due_date.strftime('%d/%m/%Y') if doc.payment_due_date else (doc.validity_date.strftime('%d/%m/%Y') if doc.validity_date else '')"/>
         <t t-set="report_lines" t-value="doc._get_order_lines_to_report()"/>
+        <t t-set="include_payments" t-value="False"/>
         <t t-call="maxwell_custom.maxwell_unified_document_layout"/>
     </template>
 
@@ -450,14 +451,15 @@
         <t t-set="po_date_label" t-value="'RFQ Date:' if is_rfq else 'PO Date:'"/>
         <t t-set="po_date_val" t-value="(o.date_approve or o.date_order).strftime('%d/%m/%Y') if (o.date_approve or o.date_order) else ''"/>
         <t t-set="currency_name" t-value="(o.currency_id and o.currency_id.name) or 'QAR'"/>
-        <t t-set="shipping_partner" t-value="o.dest_address_id or (('picking_type_id' in o._fields and o.picking_type_id and o.picking_type_id.warehouse_id and o.picking_type_id.warehouse_id.partner_id) or company.partner_id)"/>
-        <t t-set="project_val" t-value="o.project_id.display_name if ('project_id' in o._fields and o.project_id) else ''"/>
+        <t t-set="po_meta" t-value="company._get_maxwell_po_report_meta(o)"/>
+        <t t-set="shipping_partner" t-value="po_meta['shipping_partner']"/>
+        <t t-set="project_val" t-value="po_meta['project_val']"/>
         <t t-set="quote_ref_val" t-value="o.partner_ref or o.origin or ''"/>
         <t t-set="payment_terms_val" t-value="o.payment_term_id.name if o.payment_term_id else ''"/>
         <t t-set="report_lines" t-value="o.order_line.filtered(lambda l: l.display_type or l.product_qty != 0)"/>
         <t t-set="product_lines" t-value="report_lines.filtered(lambda l: l.display_type in (False, 'product'))"/>
-        <t t-set="gross_subtotal" t-value="round(sum((l.product_qty or 0.0) * (l.price_unit or 0.0) for l in product_lines), 2)"/>
-        <t t-set="total_discount" t-value="max(0.0, round(gross_subtotal - (o.amount_untaxed or 0.0), 2))"/>
+        <t t-set="total_discount" t-value="round(sum((round((l.price_subtotal or 0.0) * (l.discount / (100.0 - l.discount)), 2) if 0.0 &lt; (l.discount or 0.0) &lt; 100.0 else (round((l.product_qty or 0.0) * (l.price_unit or 0.0), 2) if (l.discount or 0.0) &gt;= 100.0 else 0.0)) for l in product_lines), 2)"/>
+        <t t-set="gross_subtotal" t-value="round((o.amount_untaxed or 0.0) + total_discount, 2)"/>
 
         <!-- 1. REPEATING PAGE HEADER -->
         <div class="header maxwell-report-header">

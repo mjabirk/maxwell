@@ -678,15 +678,27 @@ class ContractorRetentionRegister(models.Model):
         )
         return posted_move
 
+    @api.model
+    def _get_project_report_meta(self, project):
+        if not project:
+            return {'revised_contract_value': 0.0, 'toc_date': False, 'retention_pct': 0.0, 'retention_cap_pct': 0.0}
+        return {
+            'revised_contract_value': getattr(project, 'revised_contract_value', 0.0) or 0.0,
+            'toc_date': getattr(project, 'toc_date', False),
+            'retention_pct': getattr(project, 'retention_pct', 0.0) or 0.0,
+            'retention_cap_pct': getattr(project, 'retention_cap_pct', 0.0) or 0.0,
+        }
+
     def action_release_retention(self):
         """Posts accounting entry moving full remaining retention back to trade ledger."""
         self.ensure_one()
-        return self._post_retention_release_tranche(
+        self._post_retention_release_tranche(
             amount=self.remaining_amount,
             release_type='dlp_final',
             release_date=fields.Date.context_today(self),
             create_commercial_invoice=False,
         )
+        return True
 
     def action_open_release_wizard(self):
         self.ensure_one()
@@ -1109,8 +1121,6 @@ class AccountMoveRetentionExtension(models.Model):
             ):
                 project = getattr(move, 'project_id', False)
                 if not project:
-                    project = self.env['project.project'].search([('company_id', '=', move.company_id.id)], limit=1)
-                if not project:
                     raise UserError(_("Please assign a Project Site to invoice '%s' before posting retention.") % move.name)
 
                 r_type = 'client_receivable' if move.move_type == 'out_invoice' else 'subcontractor_payable'
@@ -1148,15 +1158,27 @@ class AccountMoveRetentionExtension(models.Model):
 
                 dlp_start = getattr(project, 'toc_date', False) or move.invoice_date or fields.Date.context_today(move)
                 dlp_days = getattr(project, 'dlp_duration_days', 0) or move.company_id.default_dlp_days or 365
+                company_currency = move.company_id.currency_id
+                move_date = move.invoice_date or move.date or fields.Date.context_today(move)
+                if move.currency_id and move.currency_id != company_currency:
+                    ret_company_amt = move.currency_id._convert(
+                        move.retention_amount, company_currency, move.company_id, move_date
+                    )
+                    contract_company_amt = move.currency_id._convert(
+                        move.amount_untaxed, company_currency, move.company_id, move_date
+                    )
+                else:
+                    ret_company_amt = move.retention_amount
+                    contract_company_amt = move.amount_untaxed
 
                 reg = Register.create({
                     'retention_type': r_type,
                     'project_id': project.id,
                     'partner_id': move.partner_id.id,
                     'invoice_id': move.id,
-                    'contract_amount': move.amount_untaxed,
+                    'contract_amount': contract_company_amt,
                     'retention_pct': move.retention_pct or 5.0,
-                    'retention_amount': move.retention_amount,
+                    'retention_amount': ret_company_amt,
                     'retention_account_id': ret_acc.id,
                     'dlp_start_date': dlp_start,
                     'dlp_duration_days': dlp_days,
@@ -1167,13 +1189,16 @@ class AccountMoveRetentionExtension(models.Model):
                 })
 
                 pid = move.partner_id.id
+                line_curr_id = move.currency_id.id if move.currency_id else company_currency.id
                 if r_type == 'client_receivable':
                     move_lines = [
                         (0, 0, {
                             'name': f"Retention Withheld ({move.retention_pct}%): {move.name}",
                             'account_id': ret_acc.id,
-                            'debit': move.retention_amount,
+                            'debit': ret_company_amt,
                             'credit': 0.0,
+                            'currency_id': line_curr_id,
+                            'amount_currency': move.retention_amount,
                             'partner_id': pid,
                             'project_id': project.id,
                         }),
@@ -1181,7 +1206,9 @@ class AccountMoveRetentionExtension(models.Model):
                             'name': f"Trade Receivable Retention Split: {move.name}",
                             'account_id': trade_acc.id,
                             'debit': 0.0,
-                            'credit': move.retention_amount,
+                            'credit': ret_company_amt,
+                            'currency_id': line_curr_id,
+                            'amount_currency': -move.retention_amount,
                             'partner_id': pid,
                             'project_id': project.id,
                         }),
@@ -1191,8 +1218,10 @@ class AccountMoveRetentionExtension(models.Model):
                         (0, 0, {
                             'name': f"Trade Payable Retention Split: {move.name}",
                             'account_id': trade_acc.id,
-                            'debit': move.retention_amount,
+                            'debit': ret_company_amt,
                             'credit': 0.0,
+                            'currency_id': line_curr_id,
+                            'amount_currency': move.retention_amount,
                             'partner_id': pid,
                             'project_id': project.id,
                         }),
@@ -1200,13 +1229,15 @@ class AccountMoveRetentionExtension(models.Model):
                             'name': f"Retention Withheld ({move.retention_pct}%): {move.name}",
                             'account_id': ret_acc.id,
                             'debit': 0.0,
-                            'credit': move.retention_amount,
+                            'credit': ret_company_amt,
+                            'currency_id': line_curr_id,
+                            'amount_currency': -move.retention_amount,
                             'partner_id': pid,
                             'project_id': project.id,
                         }),
                     ]
 
-                split_entry = self.env['account.move'].create({
+                split_entry = self.env['account.move'].with_company(move.company_id).create({
                     'journal_id': journal.id,
                     'company_id': move.company_id.id,
                     'date': move.invoice_date or fields.Date.context_today(move),
@@ -1228,9 +1259,9 @@ class AccountMoveRetentionExtension(models.Model):
             reg = move.retention_register_id
             if not reg or reg.state == 'cancelled':
                 continue
-            if reg.released_amount > 0.0 or reg.backcharge_amount > 0.0:
+            if reg.released_amount > 0.0 or reg.backcharge_amount > 0.0 or reg.reversed_amount > 0.0:
                 raise UserError(_(
-                    "Cannot reset or cancel '%s' because Retention Register '%s' already has posted releases or back-charges."
+                    "Cannot reset or cancel '%s' because Retention Register '%s' already has posted releases, reversals, or back-charges."
                 ) % (move.name, reg.name))
 
             split_moves = reg.withholding_move_id.filtered(lambda m: m.state == 'posted')
@@ -1247,16 +1278,17 @@ class AccountMoveRetentionExtension(models.Model):
                     'date': fields.Date.context_today(move),
                     'ref': f"Retention Split Reversal ({move.name})",
                 }], cancel=True)
-                self.env['contractor.retention.release.line'].create({
-                    'retention_id': reg.id,
-                    'release_date': fields.Date.context_today(move),
-                    'release_type': 'reversal',
-                    'amount': reg.remaining_amount,
-                    'reference': move.name,
-                    'notes': f"Invoice/Bill {move.name} reset to draft or cancelled.",
-                    'move_id': rev_je[:1].id if rev_je else False,
-                    'posted_by_id': self.env.uid,
-                })
+                if reg.remaining_amount > 0.0:
+                    self.env['contractor.retention.release.line'].create({
+                        'retention_id': reg.id,
+                        'release_date': fields.Date.context_today(move),
+                        'release_type': 'reversal',
+                        'amount': reg.remaining_amount,
+                        'reference': move.name,
+                        'notes': f"Invoice/Bill {move.name} reset to draft or cancelled.",
+                        'move_id': rev_je[:1].id if rev_je else False,
+                        'posted_by_id': self.env.uid,
+                    })
             reg.write({'state': 'cancelled'})
             move.retention_register_id = False
 

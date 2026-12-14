@@ -661,10 +661,13 @@ class SaleOrder(models.Model):
                 continue
             if order.proposed_quotation_value <= 0:
                 continue
-            if not order.order_line:
+            product_lines = order.order_line.filtered(lambda l: not l.display_type)
+            if not product_lines:
                 product = self.env['product.product'].search([('type', '=', 'service')], limit=1)
                 if not product:
                     product = self.env['product.product'].search([], limit=1)
+                if not product:
+                    raise UserError(_("Please configure at least one Product before syncing estimation lines on quotation '%s'.") % order.name)
                 order.order_line = [(0, 0, {
                     'product_id': product.id,
                     'name': (order.lead_id.name or order.name) + " - Contracting Turnkey Scope",
@@ -672,10 +675,12 @@ class SaleOrder(models.Model):
                     'price_unit': order.proposed_quotation_value,
                 })]
             else:
-                first_line = order.order_line[0]
+                first_line = product_lines[0]
+                other_subtotal = sum((l.price_subtotal or 0.0) for l in product_lines[1:])
+                target_unit = max(0.0, (order.proposed_quotation_value or 0.0) - other_subtotal)
                 if first_line.product_uom_qty != 1.0:
                     first_line.product_uom_qty = 1.0
-                first_line.price_unit = order.proposed_quotation_value
+                first_line.price_unit = target_unit
 
     # -------------------------------------------------------------------------
     # Submission Hard-Stop Gate
@@ -686,6 +691,8 @@ class SaleOrder(models.Model):
         and margin threshold compliance is validated.
         """
         self.ensure_one()
+        if self.contractor_quote_state != 'draft':
+            raise UserError(_("Quotation '%s' can only be submitted from Draft state (current: %s).") % (self.name, self.contractor_quote_state))
 
         if self.total_labour_cost <= 0:
             raise UserError(_("Cost Estimation Hard-Stop: Block 1 (Labor Cost) must be greater than zero."))
@@ -783,6 +790,8 @@ class SaleOrder(models.Model):
         and starting the 24h Sales Admin dispatch timer.
         """
         self.ensure_one()
+        if self.contractor_quote_state != 'submitted':
+            raise UserError(_("Quotation '%s' must be in Submitted for Manager Review status to approve.") % self.name)
         if not self.env.user.has_group('contractor_core.group_contractor_manager'):
             raise UserError(_("Access Denied: Only Contractor Managers can approve quotations."))
 
@@ -835,14 +844,19 @@ class SaleOrder(models.Model):
         and moves to approved_pending_release.
         """
         self.ensure_one()
+        if self.contractor_quote_state != 'submitted':
+            raise UserError(_("Quotation '%s' must be in Submitted for Manager Review status to edit and approve.") % self.name)
         if not self.env.user.has_group('contractor_core.group_contractor_manager'):
             raise UserError(_("Access Denied: Only Contractor Managers can edit and approve quotations."))
 
-        # Archive version snapshot of manager's revision
+        if self.total_estimated_cost > 0:
+            self.with_context(skip_estimation_sync=True)._sync_order_lines_from_estimation()
+
+        # Archive version snapshot of manager's revision (preserve client-facing attachments on quote)
         self._create_version_snapshot(
             reason=_("Manager Revision & Approval (Editor: %s)") % self.env.user.name,
             editor_user=self.env.user,
-            move_attachments=True,
+            move_attachments=False,
         )
 
         return self.action_manager_approve()
@@ -1147,6 +1161,10 @@ class SaleOrder(models.Model):
     def action_customer_acceptance(self):
         """Marks quotation as accepted once client signed documents are attached."""
         self.ensure_one()
+        if self.contractor_quote_state not in ('approved_pending_release', 'sent_to_client', 'under_negotiation'):
+            raise UserError(_(
+                "Quotation '%s' must be Approved or Dispatched to Client before recording customer acceptance (current: %s)."
+            ) % (self.name, self.contractor_quote_state))
         if not self.acceptance_document_ids:
             raise UserError(_(
                 "Customer Acceptance Gate:\n\n"
@@ -1177,6 +1195,14 @@ class SaleOrder(models.Model):
         the 4 estimation blocks as baseline budget lines.
         """
         self.ensure_one()
+        if self.contractor_quote_state != 'accepted':
+            raise UserError(_(
+                "Quotation '%s' must be in Customer Accepted status before converting to a Project (current: %s)."
+            ) % (self.name, self.contractor_quote_state))
+        if self.project_budget_id or (self.project_id and self.contractor_quote_state == 'converted'):
+            raise UserError(_("Quotation '%s' has already been converted to Project '%s'.") % (
+                self.name, self.project_id.display_name or ''
+            ))
 
         # Hard-Stop Acceptance Gate
         if not self.acceptance_document_ids:
@@ -1316,9 +1342,15 @@ class SaleOrder(models.Model):
         """
         if self.env.context.get('from_convert_to_project'):
             return super().action_confirm()
-        if len(self) == 1 and self.contractor_quote_state == 'accepted' and not self.project_budget_id:
-            return self.action_convert_to_project()
-        for order in self:
+        to_convert = self.filtered(lambda o: o.contractor_quote_state == 'accepted' and not o.project_budget_id)
+        if len(self) == 1 and to_convert:
+            return to_convert.action_convert_to_project()
+        for order in to_convert:
+            order.action_convert_to_project()
+        remaining = self - to_convert
+        if not remaining:
+            return True
+        for order in remaining:
             if not order.acceptance_document_ids:
                 raise UserError(_(
                     "Commercial Governance Gate Hard-Stop:\n\n"
@@ -1332,7 +1364,7 @@ class SaleOrder(models.Model):
                     "It must be reviewed, approved, dispatched, and formally marked as 'Accepted' "
                     "with client acceptance documents attached."
                 ) % (order.name, order.contractor_quote_state))
-        return super().action_confirm()
+        return super(SaleOrder, remaining).action_confirm()
 
     def _create_invoices(self, final=False, grouped=False):
         """Hard-Stop Invoicing Gate: Prevents invoice creation without client acceptance documents."""

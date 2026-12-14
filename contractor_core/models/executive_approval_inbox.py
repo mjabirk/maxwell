@@ -46,7 +46,7 @@ class ContractorApprovalInbox(models.Model):
             return 'on_track'
         now = fields.Datetime.now()
         elapsed_hrs = (now - pending_dt).total_seconds() / 3600.0
-        limit = getattr(company, 'quote_approval_sla_hours', 0) or default_hours
+        limit = default_hours or getattr(company, 'quote_approval_sla_hours', 0) or 48.0
         if elapsed_hrs >= limit:
             return 'breached'
         if elapsed_hrs >= (limit * 0.75):
@@ -372,6 +372,15 @@ class ContractorApprovalInbox(models.Model):
         """Opens the source model's mandatory reason wizard for decline/return/cancel."""
         self.ensure_one()
         rec = self._get_source_record()
+        if self.res_model == 'purchase.order' and hasattr(rec, 'action_open_reason_wizard'):
+            res = rec.with_context(from_approval_inbox=True).action_open_reason_wizard(
+                action_type='cancel', target_state=None, callback_method='button_cancel'
+            )
+            if isinstance(res, dict):
+                ctx = dict(res.get('context') or {})
+                ctx['from_approval_inbox'] = True
+                res['context'] = ctx
+            return res
         for method_name in ('action_decline', 'action_reject_payment', 'action_reject', 'action_manager_return', 'action_return_for_correction', 'button_cancel'):
             if hasattr(rec, method_name):
                 res = getattr(rec.with_context(from_approval_inbox=True), method_name)()
@@ -380,6 +389,8 @@ class ContractorApprovalInbox(models.Model):
                     ctx['from_approval_inbox'] = True
                     res['context'] = ctx
                     return res
+                self.action_refresh_inbox()
+                return {'type': 'ir.actions.client', 'tag': 'soft_reload'}
         if hasattr(rec, 'action_open_reason_wizard'):
             res = rec.with_context(from_approval_inbox=True).action_open_reason_wizard(action_type='decline', target_state='declined')
             if isinstance(res, dict):

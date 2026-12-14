@@ -271,14 +271,18 @@ class ContractorLabourCostAdjustment(models.Model):
         if not misc_journal:
             return False
 
-        expense_acc = self.company_id.default_expense_account_id or self.env['account.account'].search([
+        expense_acc = self.company_id.default_labour_expense_account_id or self.company_id.default_expense_account_id or self.env['account.account'].search([
             ('internal_group', '=', 'expense'),
             ('company_ids', 'in', self.company_id.ids),
         ], limit=1)
+        if not expense_acc:
+            raise UserError(_("Please configure a Default Labour / Expense Account for company '%s' before posting adjustment.") % self.company_id.name)
         wip_acc = self.company_id.default_cost_accrual_account_id or self.env['account.account'].search([
-            ('account_type', 'in', ['liability_current', 'equity']),
+            ('account_type', 'in', ['liability_current', 'liability_non_current']),
             ('company_ids', 'in', self.company_id.ids),
-        ], limit=1) or expense_acc
+        ], limit=1)
+        if not wip_acc:
+            raise UserError(_("Please configure a Default Cost Accrual Liability Account for company '%s' before posting adjustment.") % self.company_id.name)
 
         amt = abs(self.amount_adjustment)
         is_positive = self.amount_adjustment > 0

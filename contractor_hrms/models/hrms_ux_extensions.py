@@ -335,7 +335,7 @@ class ContractorAgencyReconciliationUx(models.Model):
                             'dispute_notes': d_notes,
                         })
                 rec.with_context(bypass_state_lock=True)._compute_reconciliation_totals()
-                if rec.has_variance or abs(rec.variance_hours) > 0.5 or abs(rec.variance_amount) > 1.0:
+                if rec.has_variance:
                     rec.with_context(bypass_state_lock=True).write({'state': 'discrepancy_flagged'})
                 else:
                     rec.with_context(bypass_state_lock=True).write({'state': 'matched'})

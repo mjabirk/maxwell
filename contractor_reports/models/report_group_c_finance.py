@@ -37,13 +37,19 @@ class ContractorReportProjectProfitability(models.Model):
                 COALESCE((
                     SELECT SUM(m.amount_untaxed_signed)
                     FROM account_move m
-                    WHERE m.project_id = p.id AND m.move_type IN ('out_invoice', 'out_refund') AND m.state = 'posted'
+                    WHERE m.project_id = p.id
+                      AND m.move_type IN ('out_invoice', 'out_refund')
+                      AND COALESCE(m.is_retention_release_move, FALSE) = FALSE
+                      AND m.state = 'posted'
                 ), 0.0) AS billed_amount,
                 ROUND((
                     COALESCE((
                         SELECT SUM(m.amount_untaxed_signed)
                         FROM account_move m
-                        WHERE m.project_id = p.id AND m.move_type IN ('out_invoice', 'out_refund') AND m.state = 'posted'
+                        WHERE m.project_id = p.id
+                          AND m.move_type IN ('out_invoice', 'out_refund')
+                          AND COALESCE(m.is_retention_release_move, FALSE) = FALSE
+                          AND m.state = 'posted'
                     ), 0.0) - COALESCE(bl.actual_cost_amount, 0.0)
                 )::numeric, 2) AS gross_margin,
                 CASE
@@ -787,6 +793,7 @@ class ContractorReportMonthlyFinancialPack(models.Model):
                     FROM account_move m
                     WHERE m.company_id = pc.company_id
                       AND m.move_type IN ('out_invoice', 'out_refund')
+                      AND COALESCE(m.is_retention_release_move, FALSE) = FALSE
                       AND m.state = 'posted'
                       AND COALESCE(m.invoice_date, m.date) BETWEEN pc.date_start AND pc.date_end
                 ), 0.0) AS invoiced_revenue,
@@ -795,6 +802,7 @@ class ContractorReportMonthlyFinancialPack(models.Model):
                     FROM account_move m
                     WHERE m.company_id = pc.company_id
                       AND m.move_type IN ('in_invoice', 'in_refund')
+                      AND COALESCE(m.is_retention_release_move, FALSE) = FALSE
                       AND m.state = 'posted'
                       AND COALESCE(m.invoice_date, m.date) BETWEEN pc.date_start AND pc.date_end
                 ), 0.0) AS vendor_bills_ap,
@@ -909,7 +917,44 @@ class ContractorReportRetentionGLReconciliation(models.Model):
     @property
     def _table_sql(self) -> SQL:
         return SQL("""(
-            WITH subledger AS (
+            WITH retention_accounts AS (
+                SELECT DISTINCT ON (company_id, retention_account_id)
+                    company_id,
+                    retention_account_id,
+                    retention_type
+                FROM (
+                    SELECT
+                        r.company_id AS company_id,
+                        COALESCE(
+                            r.retention_account_id,
+                            CASE
+                                WHEN r.retention_type = 'client_receivable' THEN rc.default_client_retention_account_id
+                                ELSE rc.default_subcontractor_retention_account_id
+                            END
+                        ) AS retention_account_id,
+                        r.retention_type AS retention_type
+                    FROM contractor_retention_register r
+                    LEFT JOIN res_company rc ON rc.id = r.company_id
+                    WHERE r.state != 'cancelled'
+                    UNION ALL
+                    SELECT
+                        rc.id AS company_id,
+                        rc.default_client_retention_account_id AS retention_account_id,
+                        'client_receivable' AS retention_type
+                    FROM res_company rc
+                    WHERE rc.default_client_retention_account_id IS NOT NULL
+                    UNION ALL
+                    SELECT
+                        rc.id AS company_id,
+                        rc.default_subcontractor_retention_account_id AS retention_account_id,
+                        'subcontractor_payable' AS retention_type
+                    FROM res_company rc
+                    WHERE rc.default_subcontractor_retention_account_id IS NOT NULL
+                ) raw_ra
+                WHERE raw_ra.retention_account_id IS NOT NULL
+                ORDER BY company_id, retention_account_id, retention_type
+            ),
+            subledger AS (
                 SELECT
                     r.company_id AS company_id,
                     r.project_id AS project_id,
@@ -922,8 +967,7 @@ class ContractorReportRetentionGLReconciliation(models.Model):
                         END
                     ) AS retention_account_id,
                     r.retention_type AS retention_type,
-                    ROUND(SUM(CASE WHEN r.state IN ('released', 'cancelled') THEN 0.0 ELSE COALESCE(r.remaining_amount, 0.0) END)::numeric, 2) AS subledger_balance,
-                    rc.currency_id AS currency_id
+                    ROUND(SUM(CASE WHEN r.state IN ('released', 'cancelled') THEN 0.0 ELSE COALESCE(r.remaining_amount, 0.0) END)::numeric, 2) AS subledger_balance
                 FROM contractor_retention_register r
                 LEFT JOIN res_company rc ON rc.id = r.company_id
                 LEFT JOIN res_partner rp ON rp.id = r.partner_id
@@ -939,8 +983,7 @@ class ContractorReportRetentionGLReconciliation(models.Model):
                             ELSE rc.default_subcontractor_retention_account_id
                         END
                     ),
-                    r.retention_type,
-                    rc.currency_id
+                    r.retention_type
             ),
             gl_agg AS (
                 SELECT
@@ -948,29 +991,38 @@ class ContractorReportRetentionGLReconciliation(models.Model):
                     COALESCE(aml.project_id, am.project_id) AS project_id,
                     aml.partner_id AS commercial_partner_id,
                     aml.account_id AS retention_account_id,
+                    ra.retention_type AS retention_type,
                     SUM(COALESCE(aml.debit, 0.0) - COALESCE(aml.credit, 0.0)) AS net_dr_cr
                 FROM account_move_line aml
                 JOIN account_move am ON am.id = aml.move_id
+                JOIN retention_accounts ra ON ra.company_id = aml.company_id AND ra.retention_account_id = aml.account_id
                 WHERE aml.parent_state = 'posted'
-                GROUP BY aml.company_id, COALESCE(aml.project_id, am.project_id), aml.partner_id, aml.account_id
+                GROUP BY aml.company_id, COALESCE(aml.project_id, am.project_id), aml.partner_id, aml.account_id, ra.retention_type
             )
             SELECT
-                ROW_NUMBER() OVER (ORDER BY s.company_id, s.project_id, s.commercial_partner_id, s.retention_type, s.retention_account_id) AS id,
-                s.project_id AS project_id,
-                s.commercial_partner_id AS partner_id,
-                s.retention_account_id AS retention_account_id,
-                s.retention_type AS retention_type,
+                ROW_NUMBER() OVER (
+                    ORDER BY
+                        COALESCE(s.company_id, g.company_id),
+                        COALESCE(s.project_id, g.project_id),
+                        COALESCE(s.commercial_partner_id, g.commercial_partner_id),
+                        COALESCE(s.retention_type, g.retention_type),
+                        COALESCE(s.retention_account_id, g.retention_account_id)
+                ) AS id,
+                COALESCE(s.project_id, g.project_id) AS project_id,
+                COALESCE(s.commercial_partner_id, g.commercial_partner_id) AS partner_id,
+                COALESCE(s.retention_account_id, g.retention_account_id) AS retention_account_id,
+                COALESCE(s.retention_type, g.retention_type) AS retention_type,
                 COALESCE(s.subledger_balance, 0.0) AS subledger_balance,
                 ROUND((
                     CASE
-                        WHEN s.retention_type = 'client_receivable' THEN COALESCE(g.net_dr_cr, 0.0)
+                        WHEN COALESCE(s.retention_type, g.retention_type) = 'client_receivable' THEN COALESCE(g.net_dr_cr, 0.0)
                         ELSE -COALESCE(g.net_dr_cr, 0.0)
                     END
                 )::numeric, 2) AS gl_balance,
                 ROUND((
                     COALESCE(s.subledger_balance, 0.0) - (
                         CASE
-                            WHEN s.retention_type = 'client_receivable' THEN COALESCE(g.net_dr_cr, 0.0)
+                            WHEN COALESCE(s.retention_type, g.retention_type) = 'client_receivable' THEN COALESCE(g.net_dr_cr, 0.0)
                             ELSE -COALESCE(g.net_dr_cr, 0.0)
                         END
                     )
@@ -979,21 +1031,22 @@ class ContractorReportRetentionGLReconciliation(models.Model):
                     WHEN ABS(
                         COALESCE(s.subledger_balance, 0.0) - (
                             CASE
-                                WHEN s.retention_type = 'client_receivable' THEN COALESCE(g.net_dr_cr, 0.0)
+                                WHEN COALESCE(s.retention_type, g.retention_type) = 'client_receivable' THEN COALESCE(g.net_dr_cr, 0.0)
                                 ELSE -COALESCE(g.net_dr_cr, 0.0)
                             END
                         )
                     ) < 0.01 THEN TRUE
                     ELSE FALSE
                 END AS is_reconciled,
-                s.company_id AS company_id,
-                s.currency_id AS currency_id
+                COALESCE(s.company_id, g.company_id) AS company_id,
+                rc_out.currency_id AS currency_id
             FROM subledger s
-            LEFT JOIN gl_agg g
+            FULL OUTER JOIN gl_agg g
                 ON g.company_id = s.company_id
-               AND g.project_id = s.project_id
-               AND g.commercial_partner_id = s.commercial_partner_id
+               AND g.project_id IS NOT DISTINCT FROM s.project_id
+               AND g.commercial_partner_id IS NOT DISTINCT FROM s.commercial_partner_id
                AND g.retention_account_id = s.retention_account_id
+            LEFT JOIN res_company rc_out ON rc_out.id = COALESCE(s.company_id, g.company_id)
         )""")
 
 

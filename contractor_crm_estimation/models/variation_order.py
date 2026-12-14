@@ -177,6 +177,11 @@ class ContractorVariationOrder(models.Model):
         copy=False,
         digits=(16, 2),
     )
+    submitted_date = fields.Datetime(
+        string='Submission Date',
+        readonly=True,
+        copy=False,
+    )
     approval_date = fields.Datetime(
         string='Approval Date',
         readonly=True,
@@ -263,7 +268,8 @@ class ContractorVariationOrder(models.Model):
                 else:
                     m_amt = cost * (pct / 100.0)
                     total_val = cost + m_amt
-                vo.margin_amount = m_amt
+                if vo.state == 'draft':
+                    vo.margin_amount = m_amt
                 vo.total_vo_value = total_val
             else:
                 m_amt = vo.margin_amount or 0.0
@@ -299,8 +305,12 @@ class ContractorVariationOrder(models.Model):
             ('state', 'in', ['manager_approved', 'md_approved', 'sent_to_client', 'client_accepted', 'integrated']),
         ])
         cumulative_vo_sum = sum(existing_vos.mapped('total_vo_value')) + self.total_vo_value
-        baseline_val = self.project_id.baseline_contract_value or (self.order_id and self.order_id.proposed_quotation_value) or 1.0
-        cumulative_ratio = (cumulative_vo_sum / baseline_val) * 100.0
+        baseline_val = (
+            self.project_id.baseline_contract_value
+            or (self.order_id and (self.order_id.proposed_quotation_value or self.order_id.amount_untaxed))
+            or 0.0
+        )
+        cumulative_ratio = ((cumulative_vo_sum / baseline_val) * 100.0) if baseline_val > 0.0 else 0.0
 
         # Determine approval requirement
         exceeds_monetary = self.total_vo_value >= md_threshold
@@ -310,6 +320,7 @@ class ContractorVariationOrder(models.Model):
         self.with_context(bypass_state_lock=True).write({
             'cumulative_vo_ratio': cumulative_ratio,
             'requires_md_approval': requires_md,
+            'submitted_date': fields.Datetime.now(),
             'state': 'submitted',
         })
 
@@ -346,7 +357,7 @@ class ContractorVariationOrder(models.Model):
 
     def action_manager_approve(self):
         self.ensure_one()
-        self._ensure_state(('draft', 'submitted'), _("approve variation order"))
+        self._ensure_state('submitted', _("approve variation order"))
         if not self.env.user.has_group('contractor_core.group_contractor_manager'):
             raise UserError(_("Access Denied: Only Contractor Managers can approve Variation Orders."))
 
@@ -371,7 +382,7 @@ class ContractorVariationOrder(models.Model):
 
     def action_md_approve(self):
         self.ensure_one()
-        self._ensure_state(('draft', 'submitted'), _("grant MD approval"))
+        self._ensure_state('submitted', _("grant MD approval"))
         if not self.env.user.has_group('contractor_core.group_contractor_md'):
             raise UserError(_("Access Denied: Only the Managing Director can authorize high-value Variation Orders."))
 
@@ -433,7 +444,7 @@ class ContractorVariationOrder(models.Model):
                 "Cannot integrate into budget or billing until client acceptance documents are uploaded."
             ))
 
-        budget = self.project_id.budget_ids[:1]
+        budget = self.project_id.budget_ids.filtered(lambda b: getattr(b, 'is_active', True))[:1] or self.project_id.budget_ids[:1]
         if not budget:
             # Create master budget for project if none exists
             budget = self.env['contractor.project.budget'].create({

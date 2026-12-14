@@ -188,7 +188,7 @@ class ContractorSiteConsumption(models.Model):
             raise UserError(_("Access Denied: Only a Contractor Storekeeper or Manager can reconcile site consumption."))
 
         company = self.company_id or self.env.company
-        tolerance = company.material_variance_tolerance_pct or 5.0
+        tolerance = 5.0 if (company.material_variance_tolerance_pct is False or company.material_variance_tolerance_pct is None) else company.material_variance_tolerance_pct
 
         if self.variance_flagged:
             if not self.reconciliation_notes or len(self.reconciliation_notes.strip()) < 15:
@@ -279,11 +279,8 @@ class ContractorSiteConsumption(models.Model):
         ], limit=1)
 
     def _create_consumption_stock_moves(self):
-        """Create and validate physical inventory reduction stock moves upon PM approval."""
+        """Create and validate physical inventory reduction (or amendment delta) stock moves upon PM approval."""
         self.ensure_one()
-        if self.stock_move_ids.sudo().filtered(lambda m: m.state == 'done'):
-            return self.stock_move_ids
-
         company = self.company_id or self.env.company
         StockMove = self.env['stock.move'].sudo()
         Location = self.env['stock.location'].sudo()
@@ -294,25 +291,42 @@ class ContractorSiteConsumption(models.Model):
             ('company_id', '=', False),
         ], order='usage asc, id asc', limit=1)
 
-        created_moves = StockMove
-        for line in self.line_ids:
-            if line.consumed_today_qty <= 0 or not line.product_id:
-                continue
-            if line.product_id.type == 'service':
-                continue
+        existing_done = self.stock_move_ids.sudo().filtered(lambda m: m.state == 'done')
+        already_moved_by_prod = {}
+        for m in existing_done:
+            pid = m.product_id.id
+            qty_uom = m.uom_id._compute_quantity(m.quantity, m.product_id.uom_id) if m.uom_id else m.quantity
+            sign = -1.0 if (m.location_id.usage != 'internal' and m.location_dest_id.usage == 'internal') else 1.0
+            already_moved_by_prod[pid] = already_moved_by_prod.get(pid, 0.0) + sign * qty_uom
 
+        desired_by_prod = {}
+        line_by_prod = {}
+        for line in self.line_ids:
+            if line.consumed_today_qty <= 0 or not line.product_id or line.product_id.type == 'service':
+                continue
+            pid = line.product_id.id
+            qty_uom = line.product_uom_id._compute_quantity(line.consumed_today_qty, line.product_id.uom_id) if line.product_uom_id else line.consumed_today_qty
+            desired_by_prod[pid] = desired_by_prod.get(pid, 0.0) + qty_uom
+            line_by_prod.setdefault(pid, line)
+
+        created_moves = StockMove
+        for pid, target_qty in desired_by_prod.items():
+            delta = round(target_qty - already_moved_by_prod.get(pid, 0.0), 6)
+            if abs(delta) <= 1e-6:
+                continue
+            line = line_by_prod[pid]
             src_loc = self._resolve_source_location_for_line(line, company)
             dest_loc = line.product_id.sudo().with_company(company).property_stock_production or default_dest
             if not src_loc or not dest_loc:
                 continue
-
+            move_src, move_dest, move_qty = (src_loc, dest_loc, delta) if delta > 0 else (dest_loc, src_loc, -delta)
             move = StockMove.create({
                 'description_picking': f"Site Consumption {self.name}: {line.product_id.display_name}",
-                'product_id': line.product_id.id,
-                'product_uom_qty': line.consumed_today_qty,
-                'uom_id': (line.product_uom_id or line.product_id.uom_id).id,
-                'location_id': src_loc.id,
-                'location_dest_id': dest_loc.id,
+                'product_id': pid,
+                'product_uom_qty': move_qty,
+                'uom_id': line.product_id.uom_id.id,
+                'location_id': move_src.id,
+                'location_dest_id': move_dest.id,
                 'company_id': company.id,
                 'project_id': self.project_id.id,
                 'origin': f"{self.name} ({self.consumption_date})",
@@ -320,7 +334,7 @@ class ContractorSiteConsumption(models.Model):
             })
             move._action_confirm()
             move._action_assign()
-            move.quantity = line.consumed_today_qty
+            move.quantity = move_qty
             move.picked = True
             move._action_done()
             created_moves |= move
@@ -522,7 +536,7 @@ class ContractorSiteConsumptionLine(models.Model):
             if moves:
                 self.issued_to_site_qty = sum(moves.mapped('quantity'))
 
-    @api.depends('product_id', 'project_id', 'source_picking_id', 'consumed_today_qty')
+    @api.depends('product_id', 'project_id', 'source_picking_id', 'consumed_today_qty', 'consumption_date', 'consumption_id.line_ids.consumed_today_qty', 'consumption_id.line_ids.product_id')
     def _compute_quantities(self):
         for line in self:
             if not line.product_id or not line.project_id:
@@ -584,9 +598,14 @@ class ContractorSiteConsumptionLine(models.Model):
                 if on_hand:
                     issued = on_hand + prev
 
+            sibling_qty = sum(
+                l.consumed_today_qty or 0.0
+                for l in line.consumption_id.line_ids
+                if l.id != line.id and l.product_id.id == line.product_id.id
+            )
             line.issued_to_site_qty = issued
             line.previously_consumed_qty = prev
-            line.remaining_site_stock_qty = max(issued - prev - (line.consumed_today_qty or 0.0), 0.0)
+            line.remaining_site_stock_qty = max(issued - prev - sibling_qty - (line.consumed_today_qty or 0.0), 0.0)
 
     @api.depends('product_id', 'source_po_id', 'source_picking_id')
     def _compute_unit_cost(self):
@@ -605,16 +624,24 @@ class ContractorSiteConsumptionLine(models.Model):
         for line in self:
             line.subtotal_cost = (line.consumed_today_qty or 0.0) * (line.unit_cost or 0.0)
 
-    @api.depends('consumed_today_qty', 'issued_to_site_qty', 'previously_consumed_qty')
+    @api.depends('consumed_today_qty', 'issued_to_site_qty', 'previously_consumed_qty', 'consumption_id.line_ids.consumed_today_qty', 'consumption_id.line_ids.product_id')
     def _compute_variance(self):
         for line in self:
             company = line.consumption_id.company_id or self.env.company
-            tolerance = company.material_variance_tolerance_pct or 5.0
+            tolerance = 5.0 if (company.material_variance_tolerance_pct is False or company.material_variance_tolerance_pct is None) else company.material_variance_tolerance_pct
 
-            total_consumed = (line.previously_consumed_qty or 0.0) + (line.consumed_today_qty or 0.0)
+            sibling_qty = sum(
+                l.consumed_today_qty or 0.0
+                for l in line.consumption_id.line_ids
+                if l.id != line.id and l.product_id.id == line.product_id.id
+            )
+            total_consumed = (line.previously_consumed_qty or 0.0) + sibling_qty + (line.consumed_today_qty or 0.0)
             issued = line.issued_to_site_qty or 0.0
 
-            if issued > 0 and total_consumed > issued:
+            if issued <= 0.0 and total_consumed > 0.0:
+                line.variance_pct = 100.0
+                line.variance_flagged = True
+            elif issued > 0 and total_consumed > issued:
                 variance = ((total_consumed - issued) / issued) * 100.0
                 line.variance_pct = variance
                 line.variance_flagged = variance > tolerance

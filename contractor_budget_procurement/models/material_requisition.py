@@ -278,7 +278,7 @@ class ContractorMaterialRequisition(models.Model):
     def action_manager_approve(self):
         """Contractor Manager authorizes the requisition for comparative RFQ / PO issuance."""
         self.ensure_one()
-        self._ensure_state(('draft', 'submitted'), _("approve material requisition"))
+        self._ensure_state('submitted', _("approve material requisition"))
         if not self.env.user.has_group('contractor_core.group_contractor_manager'):
             raise UserError(_("Access Denied: Only a Contractor Manager can approve Material Requisitions."))
 

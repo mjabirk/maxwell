@@ -421,11 +421,12 @@ class ContractorFixedAsset(models.Model):
             due_lines = asset.depreciation_line_ids.filtered(lambda l: not l.is_posted and l.schedule_date <= today)
             for line in due_lines:
                 try:
-                    asset._ensure_accounts()
-                    line._post_depreciation_entry()
+                    with self.env.cr.savepoint():
+                        asset.with_company(asset.company_id)._ensure_accounts()
+                        line.with_company(asset.company_id)._post_depreciation_entry()
                 except Exception:
                     continue
-            if all(l.is_posted for l in asset.depreciation_line_ids):
+            if asset.depreciation_line_ids and all(l.is_posted for l in asset.depreciation_line_ids):
                 asset.state = 'fully_depreciated'
 
     def action_dispose(self):
@@ -459,6 +460,9 @@ class ContractorFixedAsset(models.Model):
         }
 
     def _callback_dispose_asset(self, reason=None):
+        self.ensure_one()
+        if self.state == 'disposed':
+            raise UserError(_("Asset '%s' has already been disposed.") % self.display_name)
         clean_reason = (reason or getattr(self, 'last_action_reason', '')).strip()
         if len(clean_reason) < 15:
             raise UserError(_("A comprehensive disposal/retirement justification (minimum 15 characters) is mandatory."))
@@ -485,7 +489,15 @@ class ContractorFixedAsset(models.Model):
             }))
         # Record Cash Proceeds if any (Debit)
         if self.disposal_proceeds > 0:
-            cash_acc = self.journal_id.default_account_id or self.depreciation_expense_account_id
+            cash_acc = (
+                (self.journal_id.default_account_id if self.journal_id and self.journal_id.type in ('cash', 'bank') else False)
+                or self.env['account.account'].search([
+                    ('account_type', 'in', ['asset_cash', 'asset_receivable', 'asset_current']),
+                    ('company_ids', 'in', self.company_id.ids),
+                ], limit=1)
+            )
+            if not cash_acc:
+                raise UserError(_("No Cash, Bank, or Receivable Clearing account found to book disposal proceeds for '%s'.") % self.display_name)
             move_lines.append((0, 0, {
                 'name': f"Disposal Proceeds: {self.asset_code}",
                 'account_id': cash_acc.id,
@@ -503,7 +515,7 @@ class ContractorFixedAsset(models.Model):
         # Balance difference to Gain/Loss on Disposal
         total_debit = sum(l[2].get('debit', 0.0) for l in move_lines)
         total_credit = sum(l[2].get('credit', 0.0) for l in move_lines)
-        diff = total_credit - total_debit
+        diff = self.currency_id.round(total_credit - total_debit)
 
         if abs(diff) > 0.001:
             if diff > 0:  # Loss on disposal (needs debit)
@@ -521,8 +533,9 @@ class ContractorFixedAsset(models.Model):
                     'credit': abs(diff),
                 }))
 
-        move = self.env['account.move'].create({
+        move = self.env['account.move'].with_company(self.company_id).create({
             'journal_id': self.journal_id.id,
+            'company_id': self.company_id.id,
             'date': disp_date,
             'ref': f"Disposal {self.asset_code} - {self.name}",
             'move_type': 'entry',
@@ -857,24 +870,70 @@ class ContractorAssetVerification(models.Model):
             )
             if not asset_acc:
                 raise UserError(_("Fixed Asset '%s' is missing an Asset / Accumulated Depreciation GL account.") % asset.display_name)
-            move_lines.append((0, 0, {
-                'name': f"Asset Impairment ({line.discrepancy_type}): {asset.asset_code} - {asset.name}",
-                'account_id': expense_acc.id,
-                'debit': line.adjustment_amount,
-                'credit': 0.0,
-            }))
-            move_lines.append((0, 0, {
-                'name': f"Asset Value Adjustment: {asset.asset_code}",
-                'account_id': asset_acc.id,
-                'debit': 0.0,
-                'credit': line.adjustment_amount,
-            }))
-
             if line.discrepancy_type == 'missing_asset':
-                asset.write({'state': 'disposed', 'disposal_reason': _("Written off following physical verification: %s") % (line.notes or '')})
+                gross_val = self.currency_id.round(asset.purchase_value or line.adjustment_amount or 0.0)
+                acc_dep = self.currency_id.round(min(asset.cumulative_depreciation or 0.0, gross_val))
+                nbv_loss = self.currency_id.round(max(gross_val - acc_dep, 0.0))
+                if asset.asset_account_id and asset.accumulated_depreciation_account_id:
+                    if nbv_loss > 0.0:
+                        move_lines.append((0, 0, {
+                            'name': f"Asset Write-Off (missing_asset): {asset.asset_code} - {asset.name}",
+                            'account_id': expense_acc.id,
+                            'debit': nbv_loss,
+                            'credit': 0.0,
+                        }))
+                    if acc_dep > 0.0:
+                        move_lines.append((0, 0, {
+                            'name': f"Clear Acc. Depr: {asset.asset_code}",
+                            'account_id': asset.accumulated_depreciation_account_id.id,
+                            'debit': acc_dep,
+                            'credit': 0.0,
+                        }))
+                    move_lines.append((0, 0, {
+                        'name': f"Clear Gross Asset Cost: {asset.asset_code}",
+                        'account_id': asset.asset_account_id.id,
+                        'debit': 0.0,
+                        'credit': gross_val,
+                    }))
+                elif nbv_loss > 0.0:
+                    move_lines.append((0, 0, {
+                        'name': f"Asset Write-Off (missing_asset): {asset.asset_code} - {asset.name}",
+                        'account_id': expense_acc.id,
+                        'debit': nbv_loss,
+                        'credit': 0.0,
+                    }))
+                    move_lines.append((0, 0, {
+                        'name': f"Asset Value Adjustment: {asset.asset_code}",
+                        'account_id': asset_acc.id,
+                        'debit': 0.0,
+                        'credit': nbv_loss,
+                    }))
+                asset.write({
+                    'state': 'disposed',
+                    'disposal_date': self.verification_date,
+                    'disposal_reason': _("Written off following physical verification: %s") % (line.notes or ''),
+                })
+            else:
+                move_lines.append((0, 0, {
+                    'name': f"Asset Impairment ({line.discrepancy_type}): {asset.asset_code} - {asset.name}",
+                    'account_id': expense_acc.id,
+                    'debit': line.adjustment_amount,
+                    'credit': 0.0,
+                }))
+                move_lines.append((0, 0, {
+                    'name': f"Asset Value Adjustment: {asset.asset_code}",
+                    'account_id': asset_acc.id,
+                    'debit': 0.0,
+                    'credit': line.adjustment_amount,
+                }))
 
-        move = self.env['account.move'].create({
+        if not move_lines:
+            self.state = 'adjusted'
+            return
+
+        move = self.env['account.move'].with_company(self.company_id).create({
             'journal_id': journal.id,
+            'company_id': self.company_id.id,
             'date': self.verification_date,
             'ref': f"Asset Audit {self.name}",
             'move_type': 'entry',

@@ -117,7 +117,7 @@ class AccountMoveRPTExtension(models.Model):
     def _compute_rpt_details(self):
         for move in self:
             if move.partner_id:
-                rpt = self.env['contractor.related.party'].search([
+                rpt = self.env['contractor.related.party'].sudo().search([
                     ('partner_id', '=', move.partner_id.id),
                     ('company_id', '=', move.company_id.id),
                     ('active', '=', True),
@@ -495,11 +495,19 @@ class ContractorPartnerCurrentAccountLine(models.Model):
         self.ensure_one()
         if self.state != 'approved':
             raise UserError(_("Transaction must be authorized by MD prior to posting."))
+        if (self.amount or 0.0) <= 0.0:
+            raise UserError(_("Transaction amount must be strictly positive prior to posting."))
 
         account = self.current_account_id.account_id
         company = self.current_account_id.company_id
+        if not account:
+            raise UserError(_("Partner Current Account '%s' is missing its General Ledger account.") % self.current_account_id.name)
         journal = self.env['account.journal'].search([('type', '=', 'general'), ('company_id', '=', company.id)], limit=1)
+        if not journal:
+            raise UserError(_("No General Journal found for company '%s'.") % company.name)
         cash_or_bank = self.env['account.account'].search([('account_type', 'in', ['asset_cash', 'asset_current']), ('company_ids', 'in', company.ids)], limit=1)
+        if not cash_or_bank:
+            raise UserError(_("No Cash/Bank asset account found for company '%s'.") % company.name)
 
         move_lines = []
         if self.transaction_type in ('capital_injection', 'profit_distribution'):
@@ -535,8 +543,8 @@ class ContractorPartnerCurrentAccountLine(models.Model):
                 'partner_id': self.current_account_id.partner_id.id,
             }))
 
-        move = self.env['account.move'].create({
-            'journal_id': journal.id if journal else False,
+        move = self.env['account.move'].with_company(company).create({
+            'journal_id': journal.id,
             'date': self.date,
             'ref': f"Partner Flow {self.current_account_id.partner_id.name}",
             'move_type': 'entry',

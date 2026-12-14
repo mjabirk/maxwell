@@ -402,7 +402,17 @@ class ContractorProjectBudgetLine(models.Model):
                     lambda p: p.qty_invoiced < p.product_qty
                     and (getattr(p, 'cost_head', False) or getattr(p.order_id, 'cost_head', False) or 'material') == btype
                 )
-                total_committed += sum((p.product_qty - p.qty_invoiced) * p.price_unit for p in open_po_lines)
+                budget_curr = line.budget_id.company_id.currency_id or self.env.company.currency_id
+                for po_line in open_po_lines:
+                    unbilled_ratio = max(po_line.product_qty - po_line.qty_invoiced, 0.0) / po_line.product_qty if po_line.product_qty else 0.0
+                    sub_amt = (po_line.price_subtotal or 0.0) * unbilled_ratio
+                    po_curr = po_line.currency_id or po_line.order_id.currency_id
+                    if po_curr and budget_curr and po_curr != budget_curr:
+                        sub_amt = po_curr._convert(
+                            sub_amt, budget_curr, line.budget_id.company_id,
+                            po_line.order_id.date_order or fields.Date.today(),
+                        )
+                    total_committed += sub_amt
 
             if btype == 'labour' and 'contractor.site.attendance.line' in self.env:
                 pending_att = self.env['contractor.site.attendance.line'].sudo().search([
@@ -425,7 +435,7 @@ class ContractorProjectBudgetLine(models.Model):
                     '|', '|',
                     ('project_id', '=', project.id),
                     ('move_id.project_id', '=', project.id),
-                    ('analytic_distribution', '!=', False),
+                    ('analytic_distribution', 'in', [project.account_id.id]),
                 ])
             else:
                 aml_domain.extend([
@@ -496,7 +506,7 @@ class ContractorProjectBudgetLine(models.Model):
                     total_actual += sum(pc_vouchers.mapped('amount'))
 
             line.committed_amount = max(total_committed * share, 0.0)
-            line.actual_cost_amount = max(total_actual * share, 0.0)
+            line.actual_cost_amount = total_actual * share
             line.remaining_budget = (line.total_approved_budget or 0.0) - line.committed_amount - line.actual_cost_amount
 
 
@@ -664,9 +674,19 @@ class ContractorBudgetRevision(models.Model):
 
     def action_manager_approve(self):
         self.ensure_one()
-        self._ensure_state(('draft', 'pm_submitted'), _("approve budget revision"))
+        self._ensure_state('pm_submitted', _("approve budget revision"))
         if not self.env.user.has_group('contractor_core.group_contractor_manager'):
             raise UserError(_("Access Denied: Only Contractor Managers can approve budget revisions."))
+        if self.revision_amount < 0:
+            self.budget_id.line_ids.sudo()._compute_line_consumption()
+            block_lines = self.budget_id.line_ids.filtered(lambda l: l.block_type == self.cost_head)
+            remaining_block = sum(block_lines.mapped('remaining_budget'))
+            if abs(self.revision_amount) > remaining_block and not self.budget_id.override_approved:
+                raise UserError(_(
+                    "Budget Revision Blocked:\n\n"
+                    "Cannot reduce cost head '%s' by %s %.2f because only %s %.2f remains "
+                    "uncommitted/unspent. Obtain a Budget Overrun Override before reducing below committed spend."
+                ) % (self.cost_head, self.currency_id.symbol or '', abs(self.revision_amount), self.currency_id.symbol or '', remaining_block))
 
         self.with_context(bypass_state_lock=True).write({
             'state': 'manager_approved',

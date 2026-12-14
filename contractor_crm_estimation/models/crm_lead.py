@@ -12,32 +12,32 @@ class CrmLead(models.Model):
     partner_id = fields.Many2one(
         'res.partner',
         string='Customer',
-        required=True,
+        required=False,
         ondelete='restrict',
         index=True,
         help='Customer / Client organization inquiring for contracting services.',
     )
     contact_name = fields.Char(
         string='Contact Name',
-        required=True,
+        required=False,
         help='Full name of primary client contact person.',
     )
     source_id = fields.Many2one(
         'utm.source',
         string='Inquiry Source',
-        required=True,
+        required=False,
         ondelete='restrict',
         help='Marketing or referral channel through which the project inquiry originated.',
     )
     description = fields.Html(
         string='Scope of Work / Description',
-        required=True,
+        required=False,
         help='Initial client project scope, site address, and technical specifications.',
     )
     assigned_manager_id = fields.Many2one(
         'res.users',
         string='Assigned Estimating Manager',
-        required=True,
+        required=False,
         index=True,
         domain="[('share', '=', False)]",
         help='Contractor Manager responsible for assigning site engineers and approving quotations.',
@@ -198,6 +198,17 @@ class CrmLead(models.Model):
         until at least one Site Visit record is marked 'completed' with observations/uploads.
         """
         self.ensure_one()
+        missing = []
+        if not self.partner_id:
+            missing.append(_('Customer'))
+        if not (self.contact_name or '').strip():
+            missing.append(_('Contact Name'))
+        if not self.source_id:
+            missing.append(_('Inquiry Source'))
+        if not self.assigned_manager_id:
+            missing.append(_('Assigned Estimating Manager'))
+        if missing:
+            raise UserError(_("Please complete required lead details (%s) before creating a Cost Estimate.") % ', '.join(missing))
         if self.contractor_state in ('won', 'lost', 'declined'):
             raise UserError(_(
                 "Lead '%s' is closed (%s). Reopen the lead before creating a new Cost Estimate."

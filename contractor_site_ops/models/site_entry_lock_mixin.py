@@ -11,6 +11,10 @@ class ContractorSiteLockMixin(models.AbstractModel):
     _name = 'contractor.site.lock.mixin'
     _description = 'Contractor Site Operations 48-Hour Entry Lock Mixin'
 
+    @api.model
+    def _valid_field_parameter(self, field, name):
+        return name == 'tracking' or super()._valid_field_parameter(field, name)
+
     is_entry_locked = fields.Boolean(
         string='Site Entry Locked (48h Cutoff)',
         compute='_compute_entry_lock',
@@ -236,7 +240,10 @@ class ContractorSiteLockMixin(models.AbstractModel):
             raise AccessError(_("Access Denied: Only a Contractor Project Manager can reopen locked site records."))
         if not self.late_amendment_approved:
             raise UserError(_("Late Amendment must be authorized before reopening this record to draft."))
-        if 'cost_posting_id' in self._fields and self.cost_posting_id and self.cost_posting_id.state == 'posted':
+        if 'cost_posting_id' in self._fields and self.cost_posting_id and (
+            self.cost_posting_id.state == 'posted'
+            or (self.cost_posting_id.account_move_id and self.cost_posting_id.account_move_id.state == 'posted')
+        ):
             raise UserError(_(
                 "Cannot reopen because Daily Cost Posting '%s' is already posted to the General Ledger. "
                 "Raise a Cost Correction Request instead."
