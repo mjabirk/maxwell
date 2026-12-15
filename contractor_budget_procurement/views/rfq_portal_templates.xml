@@ -1,19 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
     <template id="rfq_portal_form" name="Vendor RFQ Portal Quotation Form">
-        <t t-call="web.layout">
-            <t t-set="title" t-value="'RFQ Quotation Portal - %s' % (invite.name or '')"/>
-            <t t-set="head">
-                <meta name="viewport" content="width=device-width, initial-scale=1"/>
-                <t t-call-assets="web.assets_frontend" t-js="false"/>
-                <style type="text/css">
-                    body { background-color: #f4f6f9; color: #1f2937; }
-                    .mx-rfq-banner { background: linear-gradient(135deg, #0f2a4a 0%, #1c416f 100%); color: #ffffff; border-bottom: 4px solid #c8963e; }
-                    .mx-rfq-accent { color: #c8963e; }
-                    .mx-rfq-card { border: 0; border-radius: 12px; box-shadow: 0 6px 24px rgba(15, 42, 74, 0.08); }
-                    .mx-total-bar { background-color: #0f2a4a; color: #ffffff; border-radius: 8px; }
-                </style>
-            </t>
+        <t t-set="title" t-value="'RFQ Quotation Portal - %s' % (invite.name or '')"/>
+        <t t-set="head">
+            <meta name="viewport" content="width=device-width, initial-scale=1"/>
+            <t t-call-assets="web.material_symbols_outlined" t-binary="True"/>
+            <t t-call-assets="web.odoo_ui_icons" t-binary="True"/>
+            <t t-call-assets="web.assets_frontend" t-js="false"/>
+            <style type="text/css">
+                body { background-color: #f4f6f9; color: #1f2937; min-height: 100%; height: auto; }
+                .mx-rfq-banner { background: linear-gradient(135deg, #0f2a4a 0%, #1c416f 100%); color: #ffffff; border-bottom: 4px solid #c8963e; }
+                .mx-rfq-accent { color: #c8963e; }
+                .mx-rfq-card { border: 0; border-radius: 12px; box-shadow: 0 6px 24px rgba(15, 42, 74, 0.08); }
+                .mx-total-bar { background-color: #0f2a4a; color: #ffffff; border-radius: 8px; }
+            </style>
+        </t>
+        <t t-call="web.layout" title="title" head="head">
             <div class="mx-rfq-banner py-4 mb-4">
                 <div class="container">
                     <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2">
@@ -62,10 +64,10 @@
                             <div class="card-body">
                                 <div class="text-muted small text-uppercase">Invitation Status</div>
                                 <div class="mt-1">
-                                    <span t-if="invite.state in ('draft', 'sent')" class="badge bg-primary fs-6">Open for Quotation</span>
-                                    <span t-elif="invite.state == 'submitted'" class="badge bg-success fs-6">Quotation Received</span>
-                                    <span t-elif="invite.state == 'approved'" class="badge bg-info text-dark fs-6">Approved / Synced to CS</span>
-                                    <span t-else="" class="badge bg-secondary fs-6">Closed / Expired</span>
+                                    <span t-if="invite.state in ('draft', 'sent')" class="badge text-bg-primary fs-6">Open for Quotation</span>
+                                    <span t-elif="invite.state == 'submitted'" class="badge text-bg-success fs-6">Quotation Received</span>
+                                    <span t-elif="invite.state == 'approved'" class="badge text-bg-info fs-6">Approved / Synced to CS</span>
+                                    <span t-else="" class="badge text-bg-secondary fs-6">Closed / Expired</span>
                                 </div>
                                 <div class="small text-muted mt-1" t-if="invite.submitted_datetime">
                                     Submitted: <t t-out="invite.submitted_datetime"/>
@@ -151,7 +153,7 @@
                                 <div class="text-muted small mb-2">Attached Quotation Files</div>
                                 <ul class="list-group">
                                     <li class="list-group-item d-flex justify-content-between align-items-center" t-foreach="attachment_links" t-as="att">
-                                        <span><i class="fa fa-file-pdf-o text-danger me-2"/><t t-out="att['name']"/></span>
+                                        <span><i class="oi text-danger me-2" data-icon="picture_as_pdf"/><t t-out="att['name']"/></span>
                                         <a class="btn btn-sm btn-outline-primary" t-att-href="att['url']" target="_blank">Download</a>
                                     </li>
                                 </ul>
@@ -322,17 +324,19 @@
     </template>
 
     <template id="rfq_portal_thank_you" name="Vendor RFQ Portal Thank You">
-        <t t-call="web.layout">
-            <t t-set="title" t-value="'Quotation Submitted - %s' % (invite.name or '')"/>
-            <t t-set="head">
-                <meta name="viewport" content="width=device-width, initial-scale=1"/>
-                <t t-call-assets="web.assets_frontend" t-js="false"/>
-                <style type="text/css">
-                    body { background-color: #f4f6f9; color: #1f2937; }
-                    .mx-rfq-banner { background: linear-gradient(135deg, #0f2a4a 0%, #1c416f 100%); color: #ffffff; border-bottom: 4px solid #c8963e; }
-                    .mx-rfq-card { border: 0; border-radius: 12px; box-shadow: 0 6px 24px rgba(15, 42, 74, 0.08); }
-                </style>
-            </t>
+        <t t-set="title" t-value="'Quotation Submitted - %s' % (invite.name or '')"/>
+        <t t-set="head">
+            <meta name="viewport" content="width=device-width, initial-scale=1"/>
+            <t t-call-assets="web.material_symbols_outlined" t-binary="True"/>
+            <t t-call-assets="web.odoo_ui_icons" t-binary="True"/>
+            <t t-call-assets="web.assets_frontend" t-js="false"/>
+            <style type="text/css">
+                body { background-color: #f4f6f9; color: #1f2937; min-height: 100%; height: auto; }
+                .mx-rfq-banner { background: linear-gradient(135deg, #0f2a4a 0%, #1c416f 100%); color: #ffffff; border-bottom: 4px solid #c8963e; }
+                .mx-rfq-card { border: 0; border-radius: 12px; box-shadow: 0 6px 24px rgba(15, 42, 74, 0.08); }
+            </style>
+        </t>
+        <t t-call="web.layout" title="title" head="head">
             <div class="mx-rfq-banner py-4 mb-5">
                 <div class="container">
                     <div class="text-uppercase small fw-semibold" style="color:#c8963e;"><t t-out="company.name"/> — Supplier RFQ Portal</div>
@@ -342,7 +346,7 @@
             <div class="container pb-5">
                 <div class="card mx-rfq-card mx-auto" style="max-width: 720px;">
                     <div class="card-body p-4 p-md-5 text-center">
-                        <div class="display-5 text-success mb-3"><i class="fa fa-check-circle"/></div>
+                        <div class="display-5 text-success mb-3"><i class="oi oi-filled" data-icon="check_circle"/></div>
                         <h2 class="h4 fw-bold mb-2">Thank You! Your Quotation Has Been Submitted</h2>
                         <p class="text-muted mb-4">
                             We have received your commercial bid and attached document(s) for Material Requisition

@@ -109,6 +109,9 @@ class TestVendorRfqPortal(HttpCase):
         get_resp = self.url_open(get_url)
         self.assertEqual(get_resp.status_code, 200)
         html = get_resp.text
+        self.assertIn(f"<title>RFQ Quotation Portal - {inv_a.name}</title>", html)
+        self.assertIn("web.assets_frontend", html)
+        self.assertIn(".mx-rfq-banner", html)
         self.assertIn(inv_a.name, html)
         self.assertIn(self.vendor_a.name, html)
         self.assertIn('OPC Grade 42.5 Cement Bag', html)
@@ -137,6 +140,9 @@ class TestVendorRfqPortal(HttpCase):
             },
         )
         self.assertEqual(post_resp.status_code, 200)
+        self.assertIn(f"<title>Quotation Submitted - {inv_a.name}</title>", post_resp.text)
+        self.assertIn("web.assets_frontend", post_resp.text)
+        self.assertIn(".mx-rfq-banner", post_resp.text)
         self.assertIn('Your Quotation Has Been Submitted', post_resp.text)
 
         # Reload ORM state updated by HTTP worker

@@ -213,11 +213,11 @@ overtime_lines = employee.overtime_line_ids.search([
     ('type', '=', 'overtime'),
     ('state', '=', 'approved'),
 ]) if 'overtime_line_ids' in employee._fields else []
-tot_hours = 0
+tot_amount = 0
 for ot in overtime_lines:
-    tot_hours += ot.duration * (ot.type_id.ratio if ot.type_id else 1.0)
+    tot_amount += ot.ot_amount
 
-result = bool(worked_days.get("OT") or (inputs.get("OT") and inputs["OT"].amount) or tot_hours)""",
+result = bool(worked_days.get("OT") or (inputs.get("OT") and inputs["OT"].amount) or tot_amount)""",
             appears_on_payslip='non_zero',
             credit_code='405',
             debit_code='617',
@@ -226,7 +226,7 @@ result = bool(worked_days.get("OT") or (inputs.get("OT") and inputs["OT"].amount
 WORKING_TIME = 8
 contract = localdict.get('contract') or version
 rate = contract.wage / DAYS_PER_MONTH / WORKING_TIME
-tot_hours = 0
+tot_amount = 0
 ot_hours = 0
 if not localdict.get('_ot_ob_applied'):
     localdict['_ot_ob_applied'] = True
@@ -239,11 +239,11 @@ if not localdict.get('_ot_ob_applied'):
         ('state', '=', 'approved'),
     ]) if 'overtime_line_ids' in employee._fields else []
     for ot in overtime_lines:
-        tot_hours += ot.duration * (ot.type_id.ratio if ot.type_id else 1.0)
+        tot_amount += ot.ot_amount
     if worked_days.get("OT"):
         for wd in worked_days["OT"]:
             ot_hours += wd.number_of_hours
-result = round(ot_hours * rate + (inputs.get("OT") and inputs["OT"].amount or 0) + tot_hours * rate)"""
+result = round(ot_hours * rate + (inputs.get("OT") and inputs["OT"].amount or 0) + tot_amount)"""
         ))
 
         # 6. BONUS - Addition
