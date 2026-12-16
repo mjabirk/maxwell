@@ -28,7 +28,7 @@
                             type="object"
                             class="btn-warning"
                             invisible="state != 'declined'"
-                            groups="contractor_core.group_contractor_site_engineer,contractor_core.group_contractor_project_manager"/>
+                            groups="contractor_core.group_contractor_site_engineer,contractor_core.group_contractor_hr_officer,contractor_core.group_contractor_project_manager"/>
                     <button name="action_load_scheduled_or_previous_crew"
                             string="Load Scheduled / Previous Crew"
                             type="object"

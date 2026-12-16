@@ -454,3 +454,104 @@ class TestBatch1WorkflowFixes(TransactionCase):
 
         md_items.with_user(self.user_md).action_quick_approve()
         self.assertEqual(vo.state, 'md_approved')
+
+    def test_09_hr_officer_site_schedule_and_attendance_permissions(self):
+        """HR Officer can create and update Site Staff Schedules and Daily Site Attendance & OT, but not PM-approve."""
+        sched_date = fields.Date.today() + timedelta(days=2)
+        atn_date = fields.Date.today() + timedelta(days=3)
+
+        # 1. Create Site Staff Schedule as HR Officer
+        sched = self.env['contractor.site.schedule'].with_user(self.user_hr).create({
+            'project_id': self.project.id,
+            'schedule_date': sched_date,
+            'line_ids': [
+                (0, 0, {'employee_id': self.emp_perm.id, 'planned_shift_hours': 8.0}),
+                (0, 0, {'employee_id': self.emp_temp.id, 'planned_shift_hours': 8.0}),
+            ],
+        })
+        self.assertEqual(len(sched.line_ids), 2)
+
+        # 2. Update schedule & lines (modify hours, remove one line, re-add a line)
+        perm_line = sched.line_ids.filtered(lambda l: l.employee_id == self.emp_perm)
+        temp_line = sched.line_ids.filtered(lambda l: l.employee_id == self.emp_temp)
+        sched.with_user(self.user_hr).write({
+            'line_ids': [
+                (1, perm_line.id, {'planned_shift_hours': 9.0, 'notes': 'Zone A'}),
+                (2, temp_line.id, 0),
+            ],
+        })
+        self.assertEqual(len(sched.line_ids), 1)
+        self.assertAlmostEqual(sched.line_ids[0].planned_shift_hours, 9.0, places=2)
+        sched.with_user(self.user_hr).write({
+            'line_ids': [(0, 0, {'employee_id': self.emp_temp.id, 'planned_shift_hours': 7.5})],
+        })
+        self.assertEqual(len(sched.line_ids), 2)
+
+        # 3. Cancel & reset schedule to draft as HR Officer
+        sched.with_user(self.user_hr).action_cancel()
+        self.assertEqual(sched.state, 'cancelled')
+        sched.with_user(self.user_hr).action_reset_to_draft()
+        self.assertEqual(sched.state, 'draft')
+
+        # 4. Confirm schedule -> auto-generates Daily Site Attendance sheet
+        sched.with_user(self.user_hr).action_confirm_schedule()
+        self.assertEqual(sched.state, 'confirmed')
+        gen_atn = sched.attendance_id
+        self.assertTrue(gen_atn)
+        self.assertEqual(len(gen_atn.line_ids), 2)
+
+        # 5. Update generated Daily Site Attendance & lines as HR Officer
+        gen_perm_line = gen_atn.line_ids.filtered(lambda l: l.employee_id == self.emp_perm)
+        gen_temp_line = gen_atn.line_ids.filtered(lambda l: l.employee_id == self.emp_temp)
+        gen_atn.with_user(self.user_hr).write({
+            'line_ids': [
+                (1, gen_perm_line.id, {
+                    'regular_hours': 8.0,
+                    'overtime_hours': 2.0,
+                    'ot_reason': 'Concrete pour completion',
+                }),
+                (2, gen_temp_line.id, 0),
+            ],
+        })
+        self.assertEqual(len(gen_atn.line_ids), 1)
+        gen_atn.with_user(self.user_hr).write({
+            'line_ids': [(0, 0, {
+                'employee_id': self.emp_temp.id,
+                'attendance_status': 'present',
+                'regular_hours': 8.0,
+                'overtime_hours': 1.0,
+                'ot_reason': 'Material staging',
+            })],
+        })
+        self.assertEqual(len(gen_atn.line_ids), 2)
+        gen_atn.with_user(self.user_hr).action_mark_all_present()
+        gen_atn.with_user(self.user_hr).action_verify_all_ot()
+
+        # 6. Create standalone Daily Site Attendance & OT sheet as HR Officer, update, and submit
+        atn = self.env['contractor.site.attendance'].with_user(self.user_hr).create({
+            'project_id': self.project.id,
+            'attendance_date': atn_date,
+            'line_ids': [(0, 0, {
+                'employee_id': self.emp_perm.id,
+                'attendance_status': 'present',
+                'regular_hours': 8.0,
+                'overtime_hours': 1.5,
+                'ot_reason': 'Steel fixing',
+            })],
+        })
+        atn.with_user(self.user_hr).write({
+            'line_ids': [(1, atn.line_ids[0].id, {'overtime_hours': 2.0})],
+        })
+        self.assertAlmostEqual(atn.total_overtime_hours, 2.0, places=2)
+        atn.with_user(self.user_hr).action_submit()
+        self.assertEqual(atn.state, 'submitted')
+
+        # 7. Verify HR Officer cannot PM-approve
+        with self.assertRaises(UserError):
+            atn.with_user(self.user_hr).action_pm_approve()
+
+        # 8. PM declines -> HR Officer can reset to draft
+        atn.with_user(self.user_pm).action_decline()
+        atn.with_context(bypass_state_lock=True).write({'state': 'declined'})
+        atn.with_user(self.user_hr).action_reset_to_draft()
+        self.assertEqual(atn.state, 'draft')

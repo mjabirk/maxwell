@@ -248,8 +248,12 @@ class ContractorSiteAttendance(models.Model):
         """Resets a declined attendance sheet back to Draft so the (Project, Date) slot can be revised."""
         self.ensure_one()
         self._ensure_state('declined', _("reset attendance sheet to draft"))
-        if not (self.env.su or self.env.user.has_group('contractor_core.group_contractor_site_engineer')):
-            raise AccessError(_("Access Denied: Only Site Engineers or Project Managers can revise declined attendance sheets."))
+        if not (
+            self.env.su
+            or self.env.user.has_group('contractor_core.group_contractor_site_engineer')
+            or self.env.user.has_group('contractor_core.group_contractor_hr_officer')
+        ):
+            raise AccessError(_("Access Denied: Only Site Engineers, HR Officers, or Project Managers can revise declined attendance sheets."))
         self.with_context(bypass_state_lock=True).write({
             'state': 'draft',
             'approver_id': False,

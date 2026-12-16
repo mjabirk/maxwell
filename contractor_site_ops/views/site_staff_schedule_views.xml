@@ -37,7 +37,7 @@
                             type="object"
                             class="btn-warning"
                             invisible="state != 'cancelled'"
-                            groups="contractor_core.group_contractor_site_engineer,contractor_core.group_contractor_project_manager"/>
+                            groups="contractor_core.group_contractor_site_engineer,contractor_core.group_contractor_hr_officer,contractor_core.group_contractor_project_manager"/>
                     <field name="state" widget="statusbar" statusbar_visible="draft,confirmed"/>
                 </header>
                 <sheet>
