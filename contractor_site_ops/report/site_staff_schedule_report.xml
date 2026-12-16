@@ -1,0 +1,161 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="paperformat_site_staff_schedule_mobile" model="report.paperformat">
+        <field name="name">Site Staff Schedule (Mobile Portrait)</field>
+        <field name="default" eval="False"/>
+        <field name="format">custom</field>
+        <field name="page_width">135</field>
+        <field name="page_height">230</field>
+        <field name="orientation">Portrait</field>
+        <field name="margin_top">6</field>
+        <field name="margin_bottom">11</field>
+        <field name="margin_left">6</field>
+        <field name="margin_right">6</field>
+        <field name="header_line" eval="False"/>
+        <field name="header_spacing">0</field>
+        <field name="dpi">96</field>
+        <field name="css_margins" eval="False"/>
+    </record>
+
+    <template id="report_site_staff_schedule_document">
+        <t t-set="company" t-value="(o.company_id or res_company) or env.company"/>
+        <t t-set="supervisor_phone" t-value="o.site_engineer_id.sudo().partner_id.phone if o.site_engineer_id else ''"/>
+        <t t-set="status_bg" t-value="'#16a34a' if o.state == 'confirmed' else ('#d97706' if o.state == 'draft' else '#64748b')"/>
+        <t t-set="status_label" t-value="'CONFIRMED' if o.state == 'confirmed' else ('DRAFT' if o.state == 'draft' else 'CANCELLED')"/>
+
+        <div class="article" style="font-family: 'Liberation Sans', 'DejaVu Sans', Arial, Helvetica, sans-serif; color: #0f172a; font-size: 14px; padding: 0; margin: 0;">
+            <!-- Top Mobile-First Banner -->
+            <div style="background-color: #0f2a4a; color: #ffffff; border-bottom: 4px solid #c8963e; border-radius: 8px; padding: 12px 14px; margin-bottom: 10px;">
+                <table style="width: 100%; border-collapse: collapse;">
+                    <tr>
+                        <td style="vertical-align: middle; text-align: left;">
+                            <div style="font-size: 11px; font-weight: bold; text-transform: uppercase; letter-spacing: 0.8px; color: #f6c76b;">
+                                SITE STAFF SCHEDULE
+                            </div>
+                            <div t-if="company.name" style="font-size: 11px; color: #cbd5e1; margin-top: 2px;" t-out="company.name"/>
+                        </td>
+                        <td t-if="company.logo" style="vertical-align: middle; text-align: right; width: 96px;">
+                            <img t-att-src="image_data_uri(company.logo)"
+                                 alt="Company Logo"
+                                 style="max-height: 28px; max-width: 90px; background: #ffffff; padding: 2px 4px; border-radius: 4px;"/>
+                        </td>
+                    </tr>
+                </table>
+
+                <div style="font-size: 20px; font-weight: bold; color: #ffffff; line-height: 1.25; margin-top: 8px;" t-out="o.project_id.name or o.name"/>
+
+                <div style="background-color: #1c416f; border-radius: 6px; padding: 7px 10px; margin-top: 8px;">
+                    <table style="width: 100%; border-collapse: collapse;">
+                        <tr>
+                            <td style="vertical-align: middle; text-align: left;">
+                                <span style="font-size: 16px; font-weight: bold; color: #fbbf24;">
+                                    <t t-if="o.schedule_date" t-out="o.schedule_date.strftime('%A, %d %b %Y')"/>
+                                    <t t-else="">Date Not Set</t>
+                                </span>
+                            </td>
+                            <td style="vertical-align: middle; text-align: right; width: 92px;">
+                                <span t-attf-style="display: inline-block; background-color: #{status_bg}; color: #ffffff; font-size: 11px; font-weight: bold; padding: 3px 8px; border-radius: 10px; letter-spacing: 0.4px;" t-out="status_label"/>
+                            </td>
+                        </tr>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Summary Info Strip -->
+            <table style="width: 100%; border-collapse: separate; border-spacing: 0; background-color: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px; margin-bottom: 10px;">
+                <tr>
+                    <td style="width: 30%; padding: 8px 10px; text-align: center; border-right: 1px solid #cbd5e1; vertical-align: middle;">
+                        <div style="font-size: 11px; color: #475569; text-transform: uppercase; font-weight: bold;">Total Staff</div>
+                        <div style="font-size: 18px; font-weight: bold; color: #0f172a; margin-top: 2px;" t-out="o.total_workers"/>
+                    </td>
+                    <td style="width: 34%; padding: 8px 10px; text-align: center; border-right: 1px solid #cbd5e1; vertical-align: middle;">
+                        <div style="font-size: 11px; color: #475569; text-transform: uppercase; font-weight: bold;">Total Hours</div>
+                        <div style="font-size: 18px; font-weight: bold; color: #0f172a; margin-top: 2px;" t-out="o.format_shift_hours(o.total_planned_hours)"/>
+                    </td>
+                    <td style="width: 36%; padding: 8px 10px; text-align: center; vertical-align: middle;">
+                        <div style="font-size: 11px; color: #475569; text-transform: uppercase; font-weight: bold;">Ref No.</div>
+                        <div style="font-size: 13px; font-weight: bold; color: #0f2a4a; margin-top: 4px;" t-out="o.name"/>
+                    </td>
+                </tr>
+                <tr>
+                    <td colspan="3" style="padding: 7px 10px; border-top: 1px solid #cbd5e1; font-size: 13px; color: #1e293b;">
+                        <span style="color: #475569;">Site Supervisor:</span>
+                        <strong t-out="o.site_engineer_id.name or '-'"/>
+                        <t t-if="supervisor_phone">
+                            <span style="color: #64748b;"> · Tel: </span>
+                            <strong t-out="supervisor_phone"/>
+                        </t>
+                    </td>
+                </tr>
+            </table>
+
+            <!-- Operatives List Table -->
+            <table style="width: 100%; border-collapse: collapse; border: 1px solid #cbd5e1;">
+                <thead style="display: table-header-group;">
+                    <tr style="background-color: #0f2a4a; color: #ffffff; font-size: 13px;">
+                        <th style="width: 8%; padding: 8px 4px; text-align: center; font-weight: bold;">#</th>
+                        <th style="width: 70%; padding: 8px 6px; text-align: left; font-weight: bold;">Employee / Trade &amp; Assigned Zone</th>
+                        <th style="width: 22%; padding: 8px 8px; text-align: right; font-weight: bold;">Shift</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr t-if="not o.line_ids">
+                        <td colspan="3" style="padding: 14px 10px; text-align: center; color: #64748b; font-size: 14px;">
+                            No operatives scheduled for this deployment date.
+                        </td>
+                    </tr>
+                    <t t-foreach="o.line_ids" t-as="line">
+                        <tr t-att-style="'page-break-inside: avoid; background-color: %s; border-bottom: 1px solid #cbd5e1;' % ('#ffffff' if line_index % 2 == 0 else '#f8fafc')">
+                            <td style="padding: 10px 4px; text-align: center; vertical-align: top; font-weight: bold; font-size: 14px; color: #475569;" t-out="line_index + 1"/>
+                            <td style="padding: 10px 6px; text-align: left; vertical-align: top;">
+                                <div style="font-size: 15px; font-weight: bold; color: #0f172a; line-height: 1.25;" t-out="line.employee_id.name"/>
+                                <div t-if="line.job_title_id" style="font-size: 12.5px; color: #475569; margin-top: 2px;" t-out="line.job_title_id.name"/>
+                                <div t-if="line.notes" style="display: inline-block; margin-top: 4px; background-color: #e0f2fe; color: #0c4a6e; border: 1px solid #bae6fd; border-radius: 4px; padding: 2px 7px; font-size: 12.5px; font-weight: bold;" t-out="line.notes"/>
+                            </td>
+                            <td style="padding: 10px 8px; text-align: right; vertical-align: middle;">
+                                <span style="display: inline-block; background-color: #f1f5f9; color: #0f2a4a; border: 1px solid #94a3b8; border-radius: 6px; padding: 4px 8px; font-size: 14px; font-weight: bold; white-space: nowrap;" t-out="o.format_shift_hours(line.planned_shift_hours)"/>
+                            </td>
+                        </tr>
+                    </t>
+                </tbody>
+            </table>
+
+            <!-- Bottom Reminder Box -->
+            <div style="margin-top: 12px; padding: 8px 10px; background-color: #fefce8; border: 1px solid #fde047; border-radius: 6px; font-size: 12px; color: #713f12; line-height: 1.35; page-break-inside: avoid;">
+                <strong>Reminder:</strong> Please report to site on time with full PPE. Contact the Site Supervisor immediately for any schedule changes.
+            </div>
+        </div>
+
+        <div class="footer">
+            <table style="width: 100%; border-collapse: collapse; border-top: 1px solid #cbd5e1; padding-top: 4px; font-family: 'Liberation Sans', Arial, sans-serif; font-size: 10px; color: #64748b;">
+                <tr>
+                    <td style="padding-top: 4px; text-align: left;">
+                        <span t-out="company.name"/> · <span t-out="o.project_id.name or o.name"/>
+                    </td>
+                    <td style="padding-top: 4px; text-align: right; white-space: nowrap;">
+                        Page <span class="page"/> / <span class="topage"/>
+                    </td>
+                </tr>
+            </table>
+        </div>
+    </template>
+
+    <template id="report_site_staff_schedule">
+        <t t-call="web.html_container">
+            <t t-foreach="docs" t-as="o">
+                <t t-call="contractor_site_ops.report_site_staff_schedule_document"/>
+            </t>
+        </t>
+    </template>
+
+    <record id="action_report_site_staff_schedule" model="ir.actions.report">
+        <field name="name">Site Staff Schedule (WhatsApp PDF)</field>
+        <field name="model">contractor.site.schedule</field>
+        <field name="report_type">qweb-pdf</field>
+        <field name="report_name">contractor_site_ops.report_site_staff_schedule</field>
+        <field name="print_report_name">object.get_schedule_report_filename()</field>
+        <field name="paperformat_id" ref="paperformat_site_staff_schedule_mobile"/>
+        <field name="binding_model_id" ref="model_contractor_site_schedule"/>
+        <field name="binding_type">report</field>
+    </record>
+</odoo>

@@ -100,6 +100,29 @@ class ContractorSiteSchedule(models.Model):
                 vals['name'] = self.env['ir.sequence'].next_by_code('contractor.site.schedule') or _('New Schedule')
         return super().create(vals_list)
 
+    def get_schedule_report_filename(self):
+        self.ensure_one()
+        project_name = (self.project_id.name or self.name or 'Site Schedule')
+        project_name = project_name.replace('/', '-').replace('\\', '-').strip()
+        date_str = self.schedule_date.strftime('%Y-%m-%d') if self.schedule_date else ''
+        return f"{project_name} - {date_str}" if date_str else project_name
+
+    @api.model
+    def format_shift_hours(self, hours):
+        total_mins = int(round((hours or 0.0) * 60))
+        h, m = divmod(total_mins, 60)
+        if h and m:
+            return f"{h}h {m:02d}m"
+        if h:
+            return f"{h}h"
+        if m:
+            return f"{m}m"
+        return "0h"
+
+    def action_print_schedule_pdf(self):
+        self.ensure_one()
+        return self.env.ref('contractor_site_ops.action_report_site_staff_schedule').report_action(self)
+
     def action_confirm_schedule(self):
         """Confirms next-day schedule and auto-populates site attendance sheet for the engineer."""
         self.ensure_one()

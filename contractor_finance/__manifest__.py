@@ -74,6 +74,7 @@ Enterprise construction financial controls, treasury management, and statutory a
         'views/fixed_asset_views.xml',
         'views/ap_and_payment_views.xml',
         'views/retention_register_views.xml',
+        'views/advance_payment_views.xml',
         'views/bank_reconciliation_views.xml',
         'views/rpt_and_partner_views.xml',
         'views/petty_cash_loans_provisions_views.xml',

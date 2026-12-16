@@ -219,6 +219,12 @@
             <t t-set="has_ret" t-value="totals_info['has_retention']"/>
             <t t-set="ret_amt" t-value="totals_info['retention_amount']"/>
             <t t-set="net_due_after_ret" t-value="totals_info['net_payable_after_retention']"/>
+            <t t-set="has_adv" t-value="totals_info.get('has_advance', False)"/>
+            <t t-set="adv_type" t-value="totals_info.get('advance_allocation_type', 'percent')"/>
+            <t t-set="adv_pct" t-value="totals_info.get('advance_allocation_percent', 0.0)"/>
+            <t t-set="adv_amt" t-value="totals_info.get('advance_allocation_amount', 0.0)"/>
+            <t t-set="net_payable" t-value="totals_info.get('net_payable', net_due_after_ret)"/>
+            <t t-set="rem_adv_after" t-value="totals_info.get('remaining_advance_after', 0.0)"/>
             <t t-set="paid_amt" t-value="totals_info['paid_amount']"/>
             <t t-set="has_payments" t-value="totals_info['has_payments']"/>
             <t t-set="show_actual_residual" t-value="totals_info['show_actual_residual']"/>
@@ -246,7 +252,7 @@
                     </tr>
                     <tr style="background-color: #ffffff; height: 24px; border: 0 none !important;">
                         <td style="border: 1px solid #000000 !important; padding: 4px 10px; text-align: right; font-weight: bold;">
-                            <span t-out="'Gross Certified Total' if has_ret else 'Total'"/> <span t-out="doc_obj.currency_id.name or 'QAR'"/>
+                            <span t-out="'Gross Certified Total' if (has_ret or has_adv) else 'Total'"/> <span t-out="doc_obj.currency_id.name or 'QAR'"/>
                         </td>
                         <td style="border: 1px solid #000000 !important; padding: 4px 6px; text-align: right; font-weight: bold;">
                             <span t-out="totals_info['gross_total']" t-options='{"widget": "float", "precision": 2}'/>
@@ -260,12 +266,20 @@
                             -<span t-out="ret_amt" t-options='{"widget": "float", "precision": 2}'/>
                         </td>
                     </tr>
-                    <tr t-if="has_ret" style="background-color: #f5f5f5; height: 24px; border: 0 none !important;">
+                    <tr t-if="has_adv" style="background-color: #ffffff; height: 24px; border: 0 none !important;">
+                        <td style="border: 1px solid #000000 !important; padding: 4px 10px; text-align: right;">
+                            Less: Advance Payment Allocated<t t-if="adv_type == 'percent' and adv_pct"> (<span t-out="'%.2f' % adv_pct"/>%)</t> <span t-out="doc_obj.currency_id.name or 'QAR'"/>
+                        </td>
+                        <td style="border: 1px solid #000000 !important; padding: 4px 6px; text-align: right;">
+                            -<span t-out="adv_amt" t-options='{"widget": "float", "precision": 2}'/>
+                        </td>
+                    </tr>
+                    <tr t-if="has_ret or has_adv" style="background-color: #f5f5f5; height: 24px; border: 0 none !important;">
                         <td style="border: 1px solid #000000 !important; padding: 4px 10px; text-align: right; font-weight: bold;">
-                            Net Payable / Due After Retention <span t-out="doc_obj.currency_id.name or 'QAR'"/>
+                            <span t-out="'Net Amount Due / Payable' if has_adv else 'Net Payable / Due After Retention'"/> <span t-out="doc_obj.currency_id.name or 'QAR'"/>
                         </td>
                         <td style="border: 1px solid #000000 !important; padding: 4px 6px; text-align: right; font-weight: bold;">
-                            <span t-out="net_due_after_ret" t-options='{"widget": "float", "precision": 2}'/>
+                            <span t-out="net_payable" t-options='{"widget": "float", "precision": 2}'/>
                         </td>
                     </tr>
                     <tr t-if="has_payments" style="background-color: #ffffff; height: 24px; border: 0 none !important;">
@@ -291,6 +305,14 @@
                         </td>
                         <td style="border: 1px solid #000000 !important; background-color: #e8e8e8; padding: 4px 6px; text-align: right; font-weight: bold;">
                             &#160;
+                        </td>
+                    </tr>
+                    <tr t-if="has_adv" style="background-color: #fafafa; height: 22px; border: 0 none !important;">
+                        <td style="border: 1px solid #000000 !important; padding: 3px 10px; text-align: right; font-style: italic;">
+                            Remaining Unallocated Advance Balance <span t-out="doc_obj.currency_id.name or 'QAR'"/>
+                        </td>
+                        <td style="border: 1px solid #000000 !important; padding: 3px 6px; text-align: right; font-style: italic;">
+                            <span t-out="rem_adv_after" t-options='{"widget": "float", "precision": 2}'/>
                         </td>
                     </tr>
                 </tbody>

@@ -224,6 +224,17 @@ class ResConfigSettings(models.TransientModel):
         readonly=False,
         string='Default Retention Cap (% of Contract)',
     )
+    advance_payment_product_id = fields.Many2one(
+        related='company_id.advance_payment_product_id',
+        readonly=False,
+        string='Customer Advance Payment Product',
+        check_company=True,
+    )
+    advance_only_paid = fields.Boolean(
+        related='company_id.advance_only_paid',
+        readonly=False,
+        string='Count Only Paid Advance Invoices',
+    )
     bank_unmatched_escalation_days = fields.Integer(
         related='company_id.bank_unmatched_escalation_days',
         readonly=False,

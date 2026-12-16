@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Inherit retention invoice form view to show Advance Invoice & Advance Recovery controls -->
+    <record id="view_move_form_advance_contractor" model="ir.ui.view">
+        <field name="name">account.move.form.advance.contractor</field>
+        <field name="model">account.move</field>
+        <field name="inherit_id" ref="contractor_finance.view_move_form_retention_contractor"/>
+        <field name="arch" type="xml">
+            <xpath expr="//div[@name='button_box']" position="inside">
+                <button name="action_view_advance_recovery_move"
+                        type="object"
+                        class="oe_stat_button"
+                        icon="payments"
+                        string="Advance Recovery JE"
+                        invisible="not advance_recovery_move_id"/>
+            </xpath>
+            <xpath expr="//field[@name='has_retention']" position="attributes">
+                <attribute name="invisible">move_type not in ('out_invoice', 'in_invoice') or is_retention_release_move or is_advance_invoice</attribute>
+            </xpath>
+            <xpath expr="//field[@name='net_payable_after_retention']" position="attributes">
+                <attribute name="invisible">not has_retention or allocate_advance</attribute>
+            </xpath>
+            <xpath expr="//group[@id='header_left_group']" position="inside">
+                <field name="is_advance_invoice"
+                       invisible="move_type not in ('out_invoice', 'out_refund') or is_retention_release_move or has_retention or allocate_advance"
+                       readonly="state != 'draft'"/>
+                <field name="allocate_advance"
+                       invisible="move_type != 'out_invoice' or is_advance_invoice or is_retention_release_move"
+                       readonly="state != 'draft'"/>
+                <field name="total_advance_collected"
+                       invisible="not allocate_advance or move_type != 'out_invoice'"
+                       readonly="1"/>
+                <field name="remaining_advance_amount"
+                       invisible="not allocate_advance or move_type != 'out_invoice'"
+                       readonly="1"/>
+                <field name="advance_allocation_type"
+                       invisible="not allocate_advance or move_type != 'out_invoice'"
+                       readonly="state != 'draft'"/>
+                <field name="advance_allocation_percent"
+                       invisible="not allocate_advance or move_type != 'out_invoice' or advance_allocation_type != 'percent'"
+                       readonly="state != 'draft'"/>
+                <field name="advance_allocation_amount"
+                       invisible="not allocate_advance"
+                       readonly="state != 'draft' or advance_allocation_type != 'amount'"/>
+                <field name="net_payable_after_deductions"
+                       class="fw-bold text-primary"
+                       invisible="not allocate_advance"
+                       readonly="1"/>
+                <field name="advance_recovery_move_id"
+                       invisible="not advance_recovery_move_id"
+                       readonly="1"/>
+            </xpath>
+        </field>
+    </record>
+</odoo>

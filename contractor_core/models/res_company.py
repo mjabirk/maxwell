@@ -236,6 +236,18 @@ class ResCompany(models.Model):
         default=0.0,
         help='Maximum cumulative retention as % of revised contract value (0 = uncapped).',
     )
+    advance_payment_product_id = fields.Many2one(
+        'product.product',
+        string='Customer Advance Payment Product',
+        check_company=True,
+        domain="[('sale_ok', '=', True)]",
+        help='Product used on Customer Advance Invoices. Its configured Income Account (or category Income Account) is used as the Unearned Revenue / Unallocated Earning liability account.',
+    )
+    advance_only_paid = fields.Boolean(
+        string='Count Only Paid Advance Invoices',
+        default=True,
+        help='When enabled, only the actually paid amount of posted customer advance invoices counts toward available advance balance. When disabled, the full posted advance amount counts.',
+    )
     bank_unmatched_escalation_days = fields.Integer(
         string='Bank Unmatched Escalation SLA (Days)',
         default=7,

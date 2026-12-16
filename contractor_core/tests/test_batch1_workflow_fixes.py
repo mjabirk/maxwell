@@ -1,9 +1,13 @@
 # -*- coding: utf-8 -*-
+import io
 from datetime import timedelta
+
+import pypdf
 
 from odoo import fields
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests.common import TransactionCase, tagged
+from odoo.tools.safe_eval import safe_eval
 
 
 @tagged('post_install', '-at_install')
@@ -555,3 +559,56 @@ class TestBatch1WorkflowFixes(TransactionCase):
         atn.with_context(bypass_state_lock=True).write({'state': 'declined'})
         atn.with_user(self.user_hr).action_reset_to_draft()
         self.assertEqual(atn.state, 'draft')
+
+    def test_10_site_staff_schedule_mobile_whatsapp_pdf_report(self):
+        """Site Staff Schedule generates a mobile-friendly PDF named '<Project Name> - <Date>.pdf'."""
+        project_slash = self.env['project.project'].create({
+            'name': 'Tower A / Site 1',
+            'partner_id': self.partner.id,
+            'company_id': self.company.id,
+            'user_id': self.user_pm.id,
+        })
+        sched_date = fields.Date.today() + timedelta(days=4)
+        sched = self.env['contractor.site.schedule'].with_user(self.user_hr).create({
+            'project_id': project_slash.id,
+            'schedule_date': sched_date,
+            'line_ids': [
+                (0, 0, {
+                    'employee_id': self.emp_perm.id,
+                    'planned_shift_hours': 9.0,
+                    'notes': 'Block B - Level 3',
+                }),
+                (0, 0, {
+                    'employee_id': self.emp_temp.id,
+                    'planned_shift_hours': 8.5,
+                    'notes': 'Ground Yard',
+                }),
+            ],
+        })
+
+        report = self.env.ref('contractor_site_ops.action_report_site_staff_schedule')
+        expected_base = f"Tower A - Site 1 - {sched_date.strftime('%Y-%m-%d')}"
+        self.assertEqual(safe_eval(report.print_report_name, {'object': sched}), expected_base)
+
+        action = sched.with_user(self.user_hr).action_print_schedule_pdf()
+        self.assertEqual(action.get('report_name'), 'contractor_site_ops.report_site_staff_schedule')
+
+        pdf_bytes, fmt = report.with_user(self.user_hr).with_context(
+            force_report_rendering=True,
+        )._render_qweb_pdf(report.id, [sched.id])
+        self.assertEqual(fmt, 'pdf')
+        self.assertTrue(pdf_bytes.startswith(b'%PDF'))
+
+        reader = pypdf.PdfReader(io.BytesIO(pdf_bytes))
+        self.assertGreaterEqual(len(reader.pages), 1)
+        width_pt = float(reader.pages[0].mediabox.width)
+        self.assertGreaterEqual(width_pt, 360.0)
+        self.assertLessEqual(width_pt, 410.0)
+
+        extracted_text = '\n'.join(page.extract_text() or '' for page in reader.pages)
+        self.assertIn('Tower A / Site 1', extracted_text)
+        self.assertIn(self.emp_perm.name, extracted_text)
+        self.assertIn(self.emp_temp.name, extracted_text)
+        self.assertIn('Block B - Level 3', extracted_text)
+        self.assertIn('9h', extracted_text)
+        self.assertIn('8h 30m', extracted_text)

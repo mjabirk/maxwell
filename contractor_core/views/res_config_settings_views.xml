@@ -469,6 +469,23 @@
                             </div>
                         </setting>
 
+                        <setting id="setting_finance_advance_payment" string="Customer Advance Payments &amp; Recovery" help="Configure customer advance payment product (Unearned Revenue account) and advance recovery availability rules.">
+                            <div class="content-group">
+                                <div class="row mt8">
+                                    <label for="advance_payment_product_id" class="col-lg-5 o_light_label"/>
+                                    <div class="col-lg-7">
+                                        <field name="advance_payment_product_id"/>
+                                    </div>
+                                </div>
+                                <div class="row mt8">
+                                    <label for="advance_only_paid" class="col-lg-5 o_light_label"/>
+                                    <div class="col-lg-7">
+                                        <field name="advance_only_paid"/>
+                                    </div>
+                                </div>
+                            </div>
+                        </setting>
+
                         <setting id="setting_finance_default_accounts" string="Default GL Accounts" help="Default expense, stock valuation, accrual clearing, and payroll payable accounts for automated journal entries.">
                             <div class="content-group">
                                 <div class="row mt8">

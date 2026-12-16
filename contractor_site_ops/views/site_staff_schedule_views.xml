@@ -16,6 +16,11 @@
                             type="object"
                             class="btn-secondary"
                             invisible="state != 'draft'"/>
+                    <button name="action_print_schedule_pdf"
+                            string="Print / Share PDF"
+                            type="object"
+                            class="btn-secondary"
+                            invisible="state == 'cancelled'"/>
                     <button name="action_approve_late_amendment"
                             string="Authorize Late Amendment"
                             type="object"
