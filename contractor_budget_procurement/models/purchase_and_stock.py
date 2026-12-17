@@ -495,6 +495,17 @@ class PurchaseOrderLine(models.Model):
         'cost_head',
         'display_type',
     }
+    
+    @api.depends('product_id', 'product_id.uom_id')
+    def _compute_allowed_uom_ids(self):
+        Uom = self.env['uom.uom']
+        for line in self:
+            if not line.product_id or not line.product_id.uom_id:
+                line.allowed_uom_ids = Uom.search([])
+                continue
+            root_id = int(line.product_id.uom_id.parent_path.split('/')[0])
+            line.allowed_uom_ids = Uom.search([('id', 'child_of', root_id)])
+
 
     def _check_parent_po_lock(self, orders, action_label):
         if self.env.context.get('from_po_revision'):
