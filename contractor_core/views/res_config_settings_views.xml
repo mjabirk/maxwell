@@ -587,7 +587,7 @@
         <field name="name">Approval Roles &amp; Groups</field>
         <field name="res_model">res.groups</field>
         <field name="view_mode">list,form</field>
-        <field name="domain" eval="[('privilege_id', '=', ref('contractor_core.res_groups_privilege_contractor_erp'))]"/>
+        <field name="domain" eval="[('privilege_id.category_id', '=', ref('contractor_core.module_category_contractor_erp'))]"/>
         <field name="help" type="html">
             <p class="o_view_nocontent_smiling_face">
                 Contractor ERP Approval Roles &amp; Security Groups

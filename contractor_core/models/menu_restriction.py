@@ -81,10 +81,10 @@ class ResUsers(models.Model):
     @api.model
     def _cleanup_contractor_privilege_groups(self):
         """Remove redundant/duplicate Contractor ERP group assignments left by Settings sync."""
-        priv = self.env.ref('contractor_core.res_groups_privilege_contractor_erp', raise_if_not_found=False)
+        category = self.env.ref('contractor_core.module_category_contractor_erp', raise_if_not_found=False)
         group_md = self.env.ref('contractor_core.group_contractor_md', raise_if_not_found=False)
         group_sales = self.env.ref('contractor_core.group_contractor_sales_admin', raise_if_not_found=False)
-        if not priv or not group_md:
+        if not category or not group_md:
             return True
 
         # 1. Clean Sales Administrator if Managing Director was accidentally added alongside Sales Admin
@@ -96,12 +96,12 @@ class ResUsers(models.Model):
                 if group_sales in user.group_ids and group_md in user.group_ids:
                     user.write({'group_ids': [(3, group_md.id)]})
 
-        # 2. Ensure built-in admin/root accounts hold only group_contractor_md in this privilege
-        priv_lower_groups = priv.group_ids - group_md
+        # 2. Ensure built-in admin/root accounts hold only group_contractor_md in this category
+        category_lower_groups = category.privilege_ids.group_ids - group_md
         for xmlid in ('base.user_admin', 'base.user_root'):
             admin_user = self.env.ref(xmlid, raise_if_not_found=False)
-            if admin_user and priv_lower_groups:
-                unlink_cmds = [(3, g.id) for g in (admin_user.group_ids & priv_lower_groups)]
+            if admin_user and category_lower_groups:
+                unlink_cmds = [(3, g.id) for g in (admin_user.group_ids & category_lower_groups)]
                 if unlink_cmds:
                     admin_user.sudo().write({'group_ids': unlink_cmds})
 
