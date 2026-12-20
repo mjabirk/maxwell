@@ -100,7 +100,17 @@
 .maxwell-po-wrapper td,
 .maxwell-po-wrapper div,
 .maxwell-po-wrapper span,
-.maxwell-po-wrapper p {
+.maxwell-po-wrapper p,
+.maxwell-po-footer .maxwell-po-lastpage-only,
+.maxwell-po-footer .maxwell-po-lastpage-only table,
+.maxwell-po-footer .maxwell-po-lastpage-only thead,
+.maxwell-po-footer .maxwell-po-lastpage-only tbody,
+.maxwell-po-footer .maxwell-po-lastpage-only tr,
+.maxwell-po-footer .maxwell-po-lastpage-only th,
+.maxwell-po-footer .maxwell-po-lastpage-only td,
+.maxwell-po-footer .maxwell-po-lastpage-only div,
+.maxwell-po-footer .maxwell-po-lastpage-only span,
+.maxwell-po-footer .maxwell-po-lastpage-only p {
     font-family: Arial, 'Liberation Sans', Helvetica, sans-serif !important;
     color: #000000 !important;
 }
@@ -120,7 +130,12 @@
 .maxwell-po-wrapper table.maxwell-po-sig-table thead,
 .maxwell-po-wrapper table.maxwell-po-sig-table tbody,
 .maxwell-po-wrapper table.maxwell-po-sig-table tr,
-.maxwell-po-wrapper table.maxwell-po-sig-table td {
+.maxwell-po-wrapper table.maxwell-po-sig-table td,
+.maxwell-po-footer table.maxwell-po-sig-table,
+.maxwell-po-footer table.maxwell-po-sig-table thead,
+.maxwell-po-footer table.maxwell-po-sig-table tbody,
+.maxwell-po-footer table.maxwell-po-sig-table tr,
+.maxwell-po-footer table.maxwell-po-sig-table td {
     border: 0 none !important;
     border-style: none !important;
     border-width: 0 !important;
