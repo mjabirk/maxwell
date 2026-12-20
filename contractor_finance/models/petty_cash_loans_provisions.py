@@ -194,7 +194,7 @@ class ContractorPettyCashVoucher(models.Model):
     project_id = fields.Many2one(
         'project.project',
         string='Charged Project Site',
-        required=True,
+        required=False,
         tracking=True,
     )
     voucher_date = fields.Date(

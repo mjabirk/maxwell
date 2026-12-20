@@ -122,9 +122,10 @@ class PurchaseOrder(models.Model):
 
     def button_confirm(self):
         """Hard-Stops on Confirmation:
-        1. Must be linked to approved MR, an authorized Emergency Purchase, or Central Store Replenishment.
+        1. Project-linked standard POs must be linked to an approved MR, an authorized Emergency Purchase, or Central Store Replenishment.
+           Non-project POs (company assets, company expenses, etc.) may be confirmed directly without an MR.
         2. Managing Director approval check if threshold exceeded.
-        3. Project budget overrun check (skipped for Central Store Replenishment without project_id).
+        3. Project budget overrun check (skipped for Central Store Replenishment and non-project POs).
         """
         # Accumulate batch budget impact across all orders in self per (project_id, cost_head)
         batch_budget_requests = {}
@@ -183,13 +184,14 @@ class PurchaseOrder(models.Model):
                         "Emergency Purchase Cap Hard-Stop:\n\n"
                         "Emergency PO '%s' (%s %.2f) exceeds the company Emergency Cap (%s %.2f)."
                     ) % (order.name, order.currency_id.symbol or '', order.amount_total, order.currency_id.symbol or '', cap))
-            elif not is_central:
+            elif not is_central and order.project_id:
                 if not order.requisition_id:
                     raise UserError(_(
                         "Procurement Governance Hard-Stop:\n\n"
-                        "Direct confirmation of Purchase Order '%s' is prohibited.\n\n"
-                        "All standard purchases must originate from an approved Material Requisition (MR), "
-                        "be designated as a Central Store Replenishment order, or be authorized as an Emergency Purchase."
+                        "Direct confirmation of project Purchase Order '%s' is prohibited.\n\n"
+                        "All project purchases must originate from an approved Material Requisition (MR) "
+                        "or be authorized as an Emergency Purchase. Leave Project Code empty for company assets, "
+                        "company expenses, or Central Store Replenishment orders."
                     ) % order.name)
                 if order.requisition_id.state not in ('approved', 'cs_in_progress', 'po_created', 'done'):
                     raise UserError(_(

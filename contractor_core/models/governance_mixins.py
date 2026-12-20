@@ -639,7 +639,7 @@ class StockPicking(models.Model):
         string='Project Code',
         required=False,
         index=True,
-        help='Project Code required on project stock operations and material deliveries.',
+        help='Optional Project Code for project stock operations and material deliveries (leave empty for company assets, expenses, or general stock).',
     )
     is_central_stock_purchase = fields.Boolean(
         string='Central Store Stock Movement',
@@ -672,16 +672,6 @@ class StockPicking(models.Model):
                 pick_wh,
             )
         )
-
-    @api.constrains('project_id', 'is_central_stock_purchase', 'picking_type_id', 'location_id', 'location_dest_id')
-    def _check_project_id_required(self):
-        for picking in self:
-            if picking.project_id or picking.is_central_stock_purchase or picking._is_central_warehouse_operation():
-                continue
-            raise ValidationError(_(
-                "Project Code is strictly required on Stock Picking '%s' unless it is a Central Store Stock Movement "
-                "or operates on central/unassigned storage."
-            ) % (picking.name or picking.display_name))
 
     @api.model
     def _resolve_project_id_from_origin(self, origin):
@@ -1069,18 +1059,6 @@ class StockMove(models.Model):
             return pick.picking_type_code in ('incoming', 'internal')
         return self.env['stock.picking']._is_unassigned_or_central_storage(self.location_dest_id, self.warehouse_id)
 
-    @api.constrains('project_id', 'picking_id', 'is_central_stock_purchase', 'location_id', 'location_dest_id')
-    def _check_project_id_required(self):
-        for move in self:
-            if move.project_id:
-                continue
-            if move.is_central_stock_purchase or (move.picking_id and move.picking_id.is_central_stock_purchase):
-                continue
-            if move._is_central_or_unassigned_move():
-                continue
-            if move.picking_id and not move.picking_id.project_id:
-                raise ValidationError(_("Every stock move must be assigned to a Project Code."))
-
 
 class StockRule(models.Model):
     _inherit = 'stock.rule'
@@ -1272,7 +1250,7 @@ class AccountMoveLine(models.Model):
         string='Project Code',
         required=False,
         index=True,
-        help='Mandatory on operational cost/revenue lines to align ledger postings with project analytics.',
+        help='Optional Project Code to align operational cost/revenue postings with project analytics (leave empty for company assets or general company expenses).',
     )
 
     @api.model
@@ -1330,41 +1308,6 @@ class AccountMoveLine(models.Model):
             return True
 
         return False
-
-    @api.constrains('project_id', 'account_id', 'display_type', 'analytic_distribution')
-    def _check_operational_project_required(self):
-        """Enforces Project Code on operational cost and revenue lines.
-        Balance sheet accounts (receivable, payable, tax, cash/bank) are excluded.
-        General ledger entries (move_type == 'entry') without a move-level project_id
-        are allowed for company-wide corporate accruals/settlements unless linked to a project.
-        Imported legacy entries and entries dated prior to the configured cutoff date are exempt.
-        """
-        for line in self:
-            if line.display_type in ('line_section', 'line_subsection', 'line_note'):
-                continue
-            account = line.account_id
-            if not account:
-                continue
-            if line._is_legacy_project_exempt():
-                continue
-            # Operational lines belong to income or expense account types
-            is_income = account.internal_group == 'income' or account.account_type in ('income', 'income_other')
-            is_expense = account.internal_group == 'expense' or account.account_type in ('expense', 'expense_depreciation', 'expense_direct_cost')
-            if not (is_income or is_expense):
-                continue
-            has_project = bool(
-                line.project_id
-                or (line.move_id and line.move_id.project_id)
-                or (line.analytic_distribution and self._resolve_project_id_from_analytic_dist(line.analytic_distribution))
-            )
-            if not has_project:
-                is_invoice_or_bill = line.move_id.move_type in (
-                    'out_invoice', 'out_refund', 'in_invoice', 'in_refund', 'out_receipt', 'in_receipt'
-                )
-                if is_invoice_or_bill:
-                    raise ValidationError(_(
-                        "Project Code is strictly required on operational cost/revenue line '%s' (Account: %s - %s)."
-                    ) % (line.name or account.name, account.code, account.name))
 
     @api.onchange('project_id')
     def _onchange_project_id_sync_line_analytic(self):
@@ -1487,12 +1430,6 @@ class AccountMove(models.Model):
                                 cmd[2]['project_id'] = proj_id
         return super().create(vals_list)
 
-    @api.constrains('date', 'invoice_date', 'project_id', 'is_legacy_import')
-    def _check_lines_operational_project_on_move_edit(self):
-        for move in self:
-            if move.line_ids:
-                move.line_ids._check_operational_project_required()
-
     def write(self, vals):
         if vals.get('is_legacy_import') and not (self.env.su or self.env.user.has_group('base.group_system')):
             raise AccessError(_("Only System Administrators can mark existing accounting entries as legacy imports."))
@@ -1566,7 +1503,7 @@ class PurchaseOrder(models.Model):
         string='Project Code',
         required=False,
         index=True,
-        help='Project Code linked to this procurement requisition / purchase order (leave empty for Central Store Replenishment).',
+        help='Optional Project Code linked to this procurement requisition / purchase order (leave empty for Central Store Replenishment, company assets, or company expenses).',
     )
     is_central_stock_purchase = fields.Boolean(
         string='Central Store Replenishment (No Project)',
@@ -1574,14 +1511,6 @@ class PurchaseOrder(models.Model):
         tracking=True,
         help='Check this for general Central Warehouse stock replenishment orders without assigning a Project Code.',
     )
-
-    @api.constrains('project_id', 'is_central_stock_purchase')
-    def _check_project_id_required(self):
-        for order in self:
-            if not order.is_central_stock_purchase and not order.project_id:
-                raise ValidationError(_(
-                    "Project Code is strictly required on Purchase Order '%s' unless 'Central Store Replenishment (No Project)' is checked."
-                ) % (order.name or order.display_name))
 
     @api.model
     def _get_default_central_receipt_picking_type(self, company=None):

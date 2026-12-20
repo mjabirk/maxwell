@@ -67,7 +67,7 @@
             <!-- Procurement Lineage Fields -->
             <xpath expr="//field[@name='partner_ref']" position="after">
                 <field name="is_central_stock_purchase" widget="boolean_toggle" readonly="state in ('purchase', 'done', 'cancel')"/>
-                <field name="project_id" required="not is_central_stock_purchase" readonly="state in ('purchase', 'done', 'cancel') or is_central_stock_purchase"/>
+                <field name="project_id" readonly="state in ('purchase', 'done', 'cancel') or is_central_stock_purchase"/>
                 <field name="cost_head" readonly="state in ('purchase', 'done', 'cancel')" invisible="is_central_stock_purchase"/>
                 <field name="requisition_id" readonly="state in ('purchase', 'done', 'cancel')" invisible="is_central_stock_purchase"/>
                 <field name="comparative_statement_id" readonly="state in ('purchase', 'done', 'cancel')" invisible="is_central_stock_purchase"/>
