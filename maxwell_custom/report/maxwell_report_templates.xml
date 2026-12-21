@@ -132,9 +132,19 @@
                 </tbody>
             </table>
 
-            <!-- 4. 6-COLUMN LINE ITEMS TABLE (Vertical column lines only, ZERO horizontal lines inside body) -->
+            <!-- 4. LINE ITEMS TABLE (Vertical column lines only, ZERO horizontal lines inside body) -->
+            <t t-set="show_discount" t-value="bool(display_discount)"/>
             <table class="o_ignore_layout_styling maxwell-items-table" style="width: 100%; border-collapse: collapse; border: 1px solid #000000; margin-bottom: 5px; font-family: 'Liberation Serif', 'Nimbus Roman', 'Times New Roman', Times, serif; font-size: 13.5px; color: #000000;">
-                <colgroup>
+                <colgroup t-if="show_discount">
+                    <col style="width: 7%;"/>
+                    <col style="width: 39%;"/>
+                    <col style="width: 8%;"/>
+                    <col style="width: 10%;"/>
+                    <col style="width: 11%;"/>
+                    <col style="width: 10%;"/>
+                    <col style="width: 15%;"/>
+                </colgroup>
+                <colgroup t-else="">
                     <col style="width: 8%;"/>
                     <col style="width: 48%;"/>
                     <col style="width: 8%;"/>
@@ -149,6 +159,7 @@
                         <th style="border: 1px solid #000000 !important; background-color: #e8e8e8; padding: 3px 2px; text-align: center;">Unit</th>
                         <th style="border: 1px solid #000000 !important; background-color: #e8e8e8; padding: 3px 2px; text-align: center;">Quantity</th>
                         <th style="border: 1px solid #000000 !important; background-color: #e8e8e8; padding: 3px 2px; text-align: center;">Unit Price</th>
+                        <th t-if="show_discount" style="border: 1px solid #000000 !important; background-color: #e8e8e8; padding: 3px 2px; text-align: center;">Discount %</th>
                         <th style="border: 1px solid #000000 !important; background-color: #e8e8e8; padding: 3px 4px; text-align: center;">Amount</th>
                     </tr>
                 </thead>
@@ -182,6 +193,10 @@
                                 <td style="border-top: 0 none !important; border-bottom: 0 none !important; border-left: 1px solid #000000 !important; border-right: 1px solid #000000 !important; padding: 2px 6px; text-align: right; vertical-align: top;">
                                     <span t-out="line.price_unit" t-options='{"widget": "float", "precision": 2}'/>
                                 </td>
+                                <td t-if="show_discount" style="border-top: 0 none !important; border-bottom: 0 none !important; border-left: 1px solid #000000 !important; border-right: 1px solid #000000 !important; padding: 2px 4px; text-align: center; vertical-align: top;">
+                                    <t t-set="disc_pct" t-value="float(line.discount or 0.0)"/>
+                                    <span t-out="f'{disc_pct:.2f}%' if round(disc_pct, 4) != 0.0 else '-'"/>
+                                </td>
                                 <td style="border-top: 0 none !important; border-bottom: 0 none !important; border-left: 1px solid #000000 !important; border-right: 1px solid #000000 !important; padding: 2px 6px; text-align: right; vertical-align: top;">
                                     <span t-out="line.price_subtotal" t-options='{"widget": "float", "precision": 2}'/>
                                 </td>
@@ -196,6 +211,7 @@
                                 <td style="border-top: 0 none !important; border-bottom: 0 none !important; border-left: 1px solid #000000 !important; border-right: 1px solid #000000 !important; padding: 2px 4px;">&#160;</td>
                                 <td style="border-top: 0 none !important; border-bottom: 0 none !important; border-left: 1px solid #000000 !important; border-right: 1px solid #000000 !important; padding: 2px 4px;">&#160;</td>
                                 <td style="border-top: 0 none !important; border-bottom: 0 none !important; border-left: 1px solid #000000 !important; border-right: 1px solid #000000 !important; padding: 2px 4px;">&#160;</td>
+                                <td t-if="show_discount" style="border-top: 0 none !important; border-bottom: 0 none !important; border-left: 1px solid #000000 !important; border-right: 1px solid #000000 !important; padding: 2px 4px;">&#160;</td>
                                 <td style="border-top: 0 none !important; border-bottom: 0 none !important; border-left: 1px solid #000000 !important; border-right: 1px solid #000000 !important; padding: 2px 4px;">&#160;</td>
                             </tr>
                         </t>
@@ -209,6 +225,7 @@
                         <td style="border-top: 0 none !important; border-bottom: 1px solid #000000 !important; border-left: 1px solid #000000 !important; border-right: 1px solid #000000 !important; padding: 0;">&#160;</td>
                         <td style="border-top: 0 none !important; border-bottom: 1px solid #000000 !important; border-left: 1px solid #000000 !important; border-right: 1px solid #000000 !important; padding: 0;">&#160;</td>
                         <td style="border-top: 0 none !important; border-bottom: 1px solid #000000 !important; border-left: 1px solid #000000 !important; border-right: 1px solid #000000 !important; padding: 0;">&#160;</td>
+                        <td t-if="show_discount" style="border-top: 0 none !important; border-bottom: 1px solid #000000 !important; border-left: 1px solid #000000 !important; border-right: 1px solid #000000 !important; padding: 0;">&#160;</td>
                         <td style="border-top: 0 none !important; border-bottom: 1px solid #000000 !important; border-left: 1px solid #000000 !important; border-right: 1px solid #000000 !important; padding: 0;">&#160;</td>
                     </tr>
                 </tbody>
@@ -404,6 +421,7 @@
         <t t-set="work_completed_val" t-value="o.work_completed_date.strftime('%d/%m/%Y') if o.work_completed_date else ''"/>
         <t t-set="payment_due_val" t-value="o.invoice_date_due.strftime('%d/%m/%Y') if o.invoice_date_due else ''"/>
         <t t-set="report_lines" t-value="o.invoice_line_ids.filtered(lambda l: l.display_type in (False, 'product', 'line_section', 'line_subsection', 'line_note'))"/>
+        <t t-set="display_discount" t-value="any(round(float(l.discount or 0.0), 4) != 0.0 for l in report_lines if l.display_type in (False, 'product'))"/>
         <t t-set="include_payments" t-value="bool(print_with_payments)"/>
         <t t-call="maxwell_custom.maxwell_unified_document_layout"/>
     </template>
@@ -443,6 +461,7 @@
         <t t-set="work_completed_val" t-value="doc.work_completed_date.strftime('%d/%m/%Y') if doc.work_completed_date else (doc.commitment_date.strftime('%d/%m/%Y') if doc.commitment_date else '')"/>
         <t t-set="payment_due_val" t-value="doc.payment_due_date.strftime('%d/%m/%Y') if doc.payment_due_date else (doc.validity_date.strftime('%d/%m/%Y') if doc.validity_date else '')"/>
         <t t-set="report_lines" t-value="doc._get_order_lines_to_report()"/>
+        <t t-set="display_discount" t-value="False"/>
         <t t-set="include_payments" t-value="False"/>
         <t t-call="maxwell_custom.maxwell_unified_document_layout"/>
     </template>
