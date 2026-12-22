@@ -13,7 +13,7 @@ from odoo.tools import is_html_empty
 from odoo.tools.image import image_data_uri
 from odoo.tools.misc import file_open
 
-_WEB_IMAGE_ID_RE = re.compile(r'^/web/image/(\d+)(?:-[^/?#]+)?(?:/[^?#]*)?$')
+_WEB_IMAGE_ID_RE = re.compile(r'^/web/image/(\d+)(?:-([a-zA-Z0-9]+))?(?:/[^?#]*)?$')
 _WEB_IMAGE_MODEL_RE = re.compile(r'^/web/image/([^/]+)/(\d+)/([^/?#]+)(?:/[^?#]*)?$')
 _STATIC_ASSET_RE = re.compile(r'^/([a-zA-Z0-9_]+)/static/(.+)$')
 _DATA_WEBP_RE = re.compile(r'^data:image/webp;base64,(.+)$', re.IGNORECASE | re.DOTALL)
@@ -100,7 +100,8 @@ class ResCompany(models.Model):
         if path.startswith('/web/image'):
             match_att = _WEB_IMAGE_ID_RE.match(path)
             if match_att:
-                att = self.env['ir.attachment'].sudo().browse(int(match_att.group(1)))
+                att_id_str, unique = match_att.groups()
+                att = self.env['ir.attachment'].sudo().browse(int(att_id_str))
                 if att.exists():
                     if att.raw:
                         raw_bytes = att.raw
@@ -108,6 +109,19 @@ class ResCompany(models.Model):
                     elif 'original_id' in att._fields and att.original_id and att.original_id.raw:
                         raw_bytes = att.original_id.raw
                         mimetype = att.original_id.mimetype
+                if (
+                    not raw_bytes
+                    and unique
+                    and len(unique) >= 6
+                    and all(c in '0123456789abcdefABCDEF' for c in unique)
+                ):
+                    att_by_sum = self.env['ir.attachment'].sudo().search([
+                        ('checksum', '=like', f'{unique.lower()}%'),
+                        ('mimetype', 'like', 'image/%'),
+                    ], order='id desc', limit=1)
+                    if att_by_sum and att_by_sum.raw:
+                        raw_bytes = att_by_sum.raw
+                        mimetype = att_by_sum.mimetype
             else:
                 model_name = None
                 rec_id = None
@@ -186,6 +200,46 @@ class ResCompany(models.Model):
             'project_val': project.display_name if project else '',
         }
 
+    def _pin_maxwell_footer_attachments(self):
+        """Link attachments referenced in report_footer to res.company so autovacuum won't delete them."""
+        Attachment = self.env['ir.attachment'].sudo()
+        for company in self:
+            if is_html_empty(company.report_footer):
+                continue
+            try:
+                wrapper = lxml_html.fragment_fromstring(
+                    f'<div class="maxwell-footer-content">{company.report_footer}</div>',
+                    create_parent=False,
+                )
+            except Exception:
+                continue
+            att_ids = set()
+            for img in wrapper.xpath('.//img'):
+                src = img.get('src') or ''
+                path = urlparse(src).path or ''
+                match_att = _WEB_IMAGE_ID_RE.match(path)
+                if match_att:
+                    att_ids.add(int(match_att.group(1)))
+                for attr in ('data-attachment-id', 'data-original-id'):
+                    val = (img.get(attr) or '').strip()
+                    if val.isdigit():
+                        att_ids.add(int(val))
+            if not att_ids:
+                continue
+            for att in Attachment.browse(list(att_ids)).exists():
+                if att.res_model in (False, '', 'base.document.layout', 'ir.ui.view') or not att.res_id:
+                    att.write({
+                        'res_model': 'res.company',
+                        'res_id': company.id,
+                        'public': True,
+                    })
+
+    def write(self, vals):
+        res = super().write(vals)
+        if 'report_footer' in vals:
+            self._pin_maxwell_footer_attachments()
+        return res
+
     def _get_maxwell_footer_html(self):
         self.ensure_one()
         footer_html = self.report_footer
@@ -201,10 +255,16 @@ class ResCompany(models.Model):
         )
         for img in wrapper.xpath('.//img[@src]'):
             resolved = self._resolve_local_web_image_data_uri(img.get('src'))
-            if (not resolved or not resolved.startswith('data:')) and (img.get('data-original-id') or '').isdigit():
-                fallback = self._resolve_local_web_image_data_uri(f"/web/image/{img.get('data-original-id')}")
-                if fallback and fallback.startswith('data:'):
-                    resolved = fallback
+            for attr in ('data-original-id', 'data-attachment-id'):
+                if resolved and resolved.startswith('data:'):
+                    break
+                attr_val = (img.get(attr) or '').strip()
+                if attr_val.isdigit():
+                    fallback = self._resolve_local_web_image_data_uri(f'/web/image/{attr_val}')
+                    if fallback and fallback.startswith('data:'):
+                        resolved = fallback
+            if (not resolved or not resolved.startswith('data:')) and (urlparse(resolved or '').path or '').startswith('/web/image'):
+                resolved = self._get_maxwell_static_banner_data_uri('footer')
             img.set('src', resolved)
             img.attrib.pop('width', None)
             img.attrib.pop('height', None)
