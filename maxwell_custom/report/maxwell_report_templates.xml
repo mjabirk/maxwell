@@ -517,6 +517,9 @@
              t-att-data-oe-lang="o.env.context.get('lang')"
              style="font-family: Arial, 'Liberation Sans', Helvetica, sans-serif; color: #000000; background-color: #ffffff; font-size: 11px; padding: 0; margin: 0;">
 
+            <!-- Continuous left/right vertical rails connecting Terms & Conditions to the footer signature box -->
+            <div class="maxwell-po-page-rails">&#160;</div>
+
             <!-- Top Header, Supplier/PO Info, 3-Column Strip -->
             <table class="o_ignore_layout_styling maxwell-po-table" style="width: 100%; border-collapse: collapse; margin: 0; font-size: 11px;">
                 <colgroup>

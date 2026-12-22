@@ -141,4 +141,24 @@
     border-width: 0 !important;
 }
 
+.maxwell-po-page-rails {
+    display: none;
+}
+
+body.o_body_pdf .maxwell-po-page-rails {
+    display: block;
+    position: fixed;
+    top: 0;
+    left: 16px;
+    right: 16px;
+    height: 5000mm;
+    border-left: 1px solid #000000;
+    border-right: 1px solid #000000;
+    box-sizing: border-box;
+    pointer-events: none;
+    font-size: 0;
+    line-height: 0;
+    z-index: 0;
+}
+
 
