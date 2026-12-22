@@ -149,6 +149,11 @@ class ContractorSiteAttendance(models.Model):
             atn.total_overtime_hours = sum(atn.line_ids.mapped('overtime_hours'))
             atn.total_labour_cost = sum(atn.line_ids.mapped('calculated_labour_cost'))
 
+    @api.onchange('project_id')
+    def _onchange_project_id_set_site_engineer(self):
+        if self.project_id and self.project_id.site_engineer_id:
+            self.site_engineer_id = self.project_id.site_engineer_id
+
     @api.model_create_multi
     def create(self, vals_list):
         for vals in vals_list:
@@ -298,14 +303,14 @@ class ContractorSiteAttendance(models.Model):
         new_lines = []
         source_label = None
 
-        schedule = self.env['contractor.site.schedule'].search([
+        sched_lines = self.env['contractor.site.schedule.line'].search([
             ('project_id', '=', self.project_id.id),
             ('schedule_date', '=', self.attendance_date),
-            ('state', 'in', ['confirmed', 'draft']),
-        ], limit=1)
-        if schedule and schedule.line_ids:
-            source_label = schedule.name
-            for sline in schedule.line_ids:
+            ('schedule_id.state', 'in', ['confirmed', 'draft']),
+        ])
+        if sched_lines:
+            source_label = ', '.join(sorted(set(sched_lines.mapped('schedule_id.name'))))
+            for sline in sched_lines:
                 if sline.employee_id.id not in existing_emp_ids and sline.employee_id.active:
                     hrs = sline.planned_shift_hours or 8.0
                     new_lines.append((0, 0, {
@@ -316,7 +321,7 @@ class ContractorSiteAttendance(models.Model):
                         'work_zone': sline.notes or '',
                     }))
             if not self.schedule_id:
-                self.schedule_id = schedule.id
+                self.schedule_id = sched_lines[:1].schedule_id.id
         else:
             prev_sheet = self.search([
                 ('project_id', '=', self.project_id.id),

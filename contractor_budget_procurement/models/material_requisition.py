@@ -193,7 +193,7 @@ class ContractorMaterialRequisition(models.Model):
             mr.comparative_statement_count = len(mr.comparative_statement_ids)
             mr.purchase_order_count = len(mr.purchase_order_ids)
 
-    @api.depends('project_id', 'total_estimated_amount')
+    @api.depends('project_id', 'project_id.ignore_budget_restriction', 'total_estimated_amount')
     def _compute_budget_health(self):
         for mr in self:
             if not mr.project_id:
@@ -211,10 +211,14 @@ class ContractorMaterialRequisition(models.Model):
                 mat_lines = budget.line_ids.filtered(lambda l: l.block_type == 'material')
                 rem = sum(mat_lines.mapped('remaining_budget'))
                 mr.remaining_material_budget = rem
-                mr.budget_healthy = mr.total_estimated_amount <= rem or budget.override_approved
+                mr.budget_healthy = (
+                    mr.project_id.ignore_budget_restriction
+                    or mr.total_estimated_amount <= rem
+                    or budget.override_approved
+                )
             else:
                 mr.remaining_material_budget = 0.0
-                mr.budget_healthy = False
+                mr.budget_healthy = bool(mr.project_id.ignore_budget_restriction)
 
     @api.model_create_multi
     def create(self, vals_list):

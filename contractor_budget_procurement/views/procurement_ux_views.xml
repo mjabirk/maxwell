@@ -72,6 +72,7 @@
                     <div>
                         <field name="budget_traffic_status" widget="badge"
                                decoration-success="budget_traffic_status == 'within_budget'"
+                               decoration-info="budget_traffic_status == 'budget_ignored'"
                                decoration-danger="budget_traffic_status == 'exceeds_budget'"
                                decoration-warning="budget_traffic_status == 'no_budget'"/>
                     </div>
@@ -97,6 +98,7 @@
                     <div>
                         <field name="budget_traffic_status" widget="badge"
                                decoration-success="budget_traffic_status == 'within_budget'"
+                               decoration-info="budget_traffic_status == 'budget_ignored'"
                                decoration-danger="budget_traffic_status == 'exceeds_budget'"
                                decoration-warning="budget_traffic_status == 'no_budget'"/>
                     </div>

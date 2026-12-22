@@ -13,6 +13,19 @@ class ProjectProject(models.Model):
         copy=False,
         help='Unique alphanumeric project reference e.g. PRJ-2026-0001.',
     )
+    site_engineer_id = fields.Many2one(
+        'res.users',
+        string='Site Engineer',
+        tracking=True,
+        domain="[('share', '=', False), '|', ('company_id', '=?', company_id), ('company_ids', 'in', company_id)]",
+        help='Default Site Engineer assigned to this project (auto-populated on Site Staff Schedule lines).',
+    )
+    ignore_budget_restriction = fields.Boolean(
+        string='Ignore Budget Restriction',
+        default=False,
+        tracking=True,
+        help='Allow overriding or bypassing project budget restrictions without approval (intended for legacy/old projects).',
+    )
     sale_order_id = fields.Many2one(
         'sale.order',
         string='Original Contract Quotation',

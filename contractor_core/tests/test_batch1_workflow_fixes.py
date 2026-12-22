@@ -223,9 +223,9 @@ class TestBatch1WorkflowFixes(TransactionCase):
 
         sched = self.env['contractor.site.schedule'].create({
             'name': 'SCH-B1-001',
-            'project_id': self.project.id,
             'schedule_date': fields.Date.today(),
             'line_ids': [(0, 0, {
+                'project_id': self.project.id,
                 'employee_id': self.emp_perm.id,
                 'planned_shift_hours': 8.0,
             })],
@@ -466,11 +466,10 @@ class TestBatch1WorkflowFixes(TransactionCase):
 
         # 1. Create Site Staff Schedule as HR Officer
         sched = self.env['contractor.site.schedule'].with_user(self.user_hr).create({
-            'project_id': self.project.id,
             'schedule_date': sched_date,
             'line_ids': [
-                (0, 0, {'employee_id': self.emp_perm.id, 'planned_shift_hours': 8.0}),
-                (0, 0, {'employee_id': self.emp_temp.id, 'planned_shift_hours': 8.0}),
+                (0, 0, {'project_id': self.project.id, 'employee_id': self.emp_perm.id, 'planned_shift_hours': 8.0}),
+                (0, 0, {'project_id': self.project.id, 'employee_id': self.emp_temp.id, 'planned_shift_hours': 8.0}),
             ],
         })
         self.assertEqual(len(sched.line_ids), 2)
@@ -487,7 +486,7 @@ class TestBatch1WorkflowFixes(TransactionCase):
         self.assertEqual(len(sched.line_ids), 1)
         self.assertAlmostEqual(sched.line_ids[0].planned_shift_hours, 9.0, places=2)
         sched.with_user(self.user_hr).write({
-            'line_ids': [(0, 0, {'employee_id': self.emp_temp.id, 'planned_shift_hours': 7.5})],
+            'line_ids': [(0, 0, {'project_id': self.project.id, 'employee_id': self.emp_temp.id, 'planned_shift_hours': 7.5})],
         })
         self.assertEqual(len(sched.line_ids), 2)
 
@@ -570,15 +569,16 @@ class TestBatch1WorkflowFixes(TransactionCase):
         })
         sched_date = fields.Date.today() + timedelta(days=4)
         sched = self.env['contractor.site.schedule'].with_user(self.user_hr).create({
-            'project_id': project_slash.id,
             'schedule_date': sched_date,
             'line_ids': [
                 (0, 0, {
+                    'project_id': project_slash.id,
                     'employee_id': self.emp_perm.id,
                     'planned_shift_hours': 9.0,
                     'notes': 'Block B - Level 3',
                 }),
                 (0, 0, {
+                    'project_id': project_slash.id,
                     'employee_id': self.emp_temp.id,
                     'planned_shift_hours': 8.5,
                     'notes': 'Ground Yard',
@@ -612,3 +612,223 @@ class TestBatch1WorkflowFixes(TransactionCase):
         self.assertIn('Block B - Level 3', extracted_text)
         self.assertIn('9h', extracted_text)
         self.assertIn('8h 30m', extracted_text)
+
+    def test_11_project_ignore_budget_restriction(self):
+        """Projects with ignore_budget_restriction=True bypass missing/over-budget hard-stops without approval."""
+        legacy_proj = self.env['project.project'].create({
+            'name': 'Legacy No-Budget Project',
+            'partner_id': self.partner.id,
+            'company_id': self.company.id,
+            'ignore_budget_restriction': False,
+        })
+        Budget = self.env['contractor.project.budget']
+
+        # 1. Without ignore_budget_restriction, missing budget raises UserError
+        with self.assertRaises(UserError):
+            Budget.check_budget_availability(legacy_proj.id, 'material', 5000.0)
+
+        # 2. Check MR & PO traffic status without flag
+        mr = self.env['contractor.material.requisition'].create({
+            'project_id': legacy_proj.id,
+            'purpose': 'Legacy project material test',
+            'required_date': fields.Date.today() + timedelta(days=5),
+            'stock_checked': True,
+            'line_ids': [(0, 0, {
+                'product_id': self.product.id,
+                'qty': 10.0,
+                'estimated_unit_cost': 500.0,
+            })],
+        })
+        self.assertFalse(mr.budget_healthy)
+        self.assertEqual(mr.budget_traffic_status, 'no_budget')
+
+        po = self.env['purchase.order'].create({
+            'partner_id': self.vendor.id,
+            'project_id': legacy_proj.id,
+            'cost_head': 'material',
+            'order_line': [(0, 0, {
+                'product_id': self.product.id,
+                'product_qty': 10.0,
+                'price_unit': 500.0,
+            })],
+        })
+        self.assertEqual(po.budget_traffic_status, 'no_budget')
+
+        # 3. Enable ignore_budget_restriction -> bypasses missing budget
+        legacy_proj.ignore_budget_restriction = True
+        self.assertTrue(Budget.check_budget_availability(legacy_proj.id, 'material', 5000.0))
+        mr.invalidate_recordset(['budget_healthy', 'budget_traffic_status'])
+        po.invalidate_recordset(['budget_traffic_status'])
+        self.assertTrue(mr.budget_healthy)
+        self.assertEqual(mr.budget_traffic_status, 'budget_ignored')
+        self.assertEqual(po.budget_traffic_status, 'budget_ignored')
+
+        # 4. Also bypasses active budget overrun & negative revision floor without override_approved
+        budget = Budget.create({
+            'name': 'Legacy Small Budget',
+            'project_id': legacy_proj.id,
+            'company_id': self.company.id,
+            'is_active': True,
+            'line_ids': [(0, 0, {
+                'block_type': 'material',
+                'name': 'Materials',
+                'quantity': 1.0,
+                'unit_cost': 100.0,
+                'planned_amount': 100.0,
+            })],
+        })
+        self.assertFalse(budget.override_approved)
+        self.assertTrue(Budget.check_budget_availability(legacy_proj.id, 'material', 5000.0))
+        mr.action_submit()
+        self.assertEqual(mr.state, 'submitted')
+
+        rev = self.env['contractor.budget.revision'].create({
+            'budget_id': budget.id,
+            'cost_head': 'material',
+            'revision_amount': -500.0,
+            'reason': 'Legacy adjustment exceeding small baseline budget.',
+        })
+        rev.action_submit()
+        self.assertEqual(rev.state, 'pm_submitted')
+        rev.with_user(self.user_mgr).action_manager_approve()
+        self.assertEqual(rev.state, 'manager_approved')
+
+    def test_12_analytic_account_create_related_project(self):
+        """Create Related Project creates projects only for analytic accounts without an existing project."""
+        plan = self.env['account.analytic.plan'].search([], limit=1)
+        if not plan:
+            plan = self.env['account.analytic.plan'].create({'name': 'Test Plan'})
+        aa_existing = self.env['account.analytic.account'].create({
+            'name': 'AA With Existing Project',
+            'code': 'JOB-EXIST-01',
+            'partner_id': self.partner.id,
+            'company_id': self.company.id,
+            'plan_id': plan.id,
+        })
+        existing_proj = self.env['project.project'].create({
+            'name': 'Already Linked Project',
+            'account_id': aa_existing.id,
+            'company_id': self.company.id,
+        })
+        aa_new_1 = self.env['account.analytic.account'].create({
+            'name': 'AA Needs Project 1',
+            'code': 'JOB-NEW-01',
+            'partner_id': self.partner.id,
+            'company_id': self.company.id,
+            'plan_id': plan.id,
+        })
+        aa_new_2 = self.env['account.analytic.account'].create({
+            'name': 'AA Needs Project 2',
+            'company_id': self.company.id,
+            'plan_id': plan.id,
+        })
+
+        # Multi-record bulk call
+        res = (aa_existing | aa_new_1 | aa_new_2).with_user(self.user_pm).action_create_related_project()
+        self.assertEqual(res.get('tag'), 'display_notification')
+        self.assertEqual(res['params']['type'], 'success')
+
+        # Existing analytic account still linked to original project only
+        self.assertEqual(aa_existing.project_ids, existing_proj)
+        self.assertEqual(len(aa_new_1.project_ids), 1)
+        self.assertEqual(aa_new_1.project_ids.name, 'AA Needs Project 1')
+        self.assertEqual(aa_new_1.project_ids.project_code, 'JOB-NEW-01')
+        self.assertEqual(aa_new_1.project_ids.partner_id, self.partner)
+        self.assertEqual(len(aa_new_2.project_ids), 1)
+        self.assertEqual(aa_new_2.project_ids.name, 'AA Needs Project 2')
+        self.assertTrue(aa_new_2.project_ids.project_code)
+
+        # Single-record call on already-linked AA returns warning notification
+        warn_res = aa_existing.with_user(self.user_pm).action_create_related_project()
+        self.assertEqual(warn_res.get('tag'), 'display_notification')
+        self.assertEqual(warn_res['params']['type'], 'warning')
+
+        # Single-record call on fresh AA opens the created project form
+        aa_single = self.env['account.analytic.account'].create({
+            'name': 'AA Single Project',
+            'code': 'JOB-SINGLE-01',
+            'company_id': self.company.id,
+            'plan_id': plan.id,
+        })
+        open_res = aa_single.with_user(self.user_pm).action_create_related_project()
+        self.assertEqual(open_res.get('type'), 'ir.actions.act_window')
+        self.assertEqual(open_res.get('res_model'), 'project.project')
+        self.assertEqual(open_res.get('res_id'), aa_single.project_ids.id)
+
+        # Unauthorized user cannot invoke
+        with self.assertRaises(AccessError):
+            aa_single.with_user(self.user_site).action_create_related_project()
+
+    def test_13_multi_project_site_schedule_and_engineer(self):
+        """Single schedule manages multiple projects with auto-filled site engineer & separate attendance sheets."""
+        eng_a = self._create_role_user('b1_eng_a', ['contractor_core.group_contractor_site_engineer'])
+        eng_b = self._create_role_user('b1_eng_b', ['contractor_core.group_contractor_site_engineer'])
+        proj_a = self.env['project.project'].create({
+            'name': 'Site Alpha',
+            'partner_id': self.partner.id,
+            'company_id': self.company.id,
+            'user_id': self.user_pm.id,
+            'site_engineer_id': eng_a.id,
+        })
+        proj_b = self.env['project.project'].create({
+            'name': 'Site Beta',
+            'partner_id': self.partner.id,
+            'company_id': self.company.id,
+            'user_id': self.user_pm.id,
+            'site_engineer_id': eng_b.id,
+        })
+        sched_date = fields.Date.today() + timedelta(days=5)
+
+        sched = self.env['contractor.site.schedule'].with_user(self.user_hr).create({
+            'schedule_date': sched_date,
+            'line_ids': [
+                (0, 0, {'project_id': proj_a.id, 'employee_id': self.emp_perm.id, 'planned_shift_hours': 8.0, 'notes': 'Alpha Zone 1'}),
+                (0, 0, {'project_id': proj_b.id, 'employee_id': self.emp_temp.id, 'planned_shift_hours': 9.0, 'notes': 'Beta Zone 2'}),
+            ],
+        })
+        line_a = sched.line_ids.filtered(lambda l: l.project_id == proj_a)
+        line_b = sched.line_ids.filtered(lambda l: l.project_id == proj_b)
+        self.assertEqual(line_a.site_engineer_id, eng_a)
+        self.assertEqual(line_b.site_engineer_id, eng_b)
+        self.assertEqual(set(sched.project_ids.ids), {proj_a.id, proj_b.id})
+
+        # Double-booking same employee on another project same date is blocked
+        with self.assertRaises(ValidationError):
+            self.env['contractor.site.schedule.line'].create({
+                'schedule_id': sched.id,
+                'project_id': proj_b.id,
+                'employee_id': self.emp_perm.id,
+                'planned_shift_hours': 8.0,
+            })
+
+        # Confirm generates two separate Daily Site Attendance sheets
+        confirm_action = sched.with_user(self.user_hr).action_confirm_schedule()
+        self.assertEqual(sched.state, 'confirmed')
+        self.assertEqual(sched.attendance_count, 2)
+        self.assertEqual(confirm_action.get('view_mode'), 'list,form')
+
+        att_a = self.env['contractor.site.attendance'].search([('project_id', '=', proj_a.id), ('attendance_date', '=', sched_date)])
+        att_b = self.env['contractor.site.attendance'].search([('project_id', '=', proj_b.id), ('attendance_date', '=', sched_date)])
+        self.assertEqual(len(att_a), 1)
+        self.assertEqual(len(att_b), 1)
+        self.assertEqual(att_a.site_engineer_id, eng_a)
+        self.assertEqual(att_b.site_engineer_id, eng_b)
+        self.assertEqual(att_a.line_ids.mapped('employee_id'), self.emp_perm)
+        self.assertEqual(att_b.line_ids.mapped('employee_id'), self.emp_temp)
+
+        # Standalone attendance crew loader pulls only its own project's scheduled workers
+        att_a.line_ids.unlink()
+        att_a.action_load_scheduled_or_previous_crew()
+        self.assertEqual(att_a.line_ids.mapped('employee_id'), self.emp_perm)
+
+        # Multi-project PDF report renders cleanly with both project names & engineers
+        report = self.env.ref('contractor_site_ops.action_report_site_staff_schedule')
+        pdf_bytes, fmt = report.with_user(self.user_hr).with_context(force_report_rendering=True)._render_qweb_pdf(report.id, [sched.id])
+        self.assertEqual(fmt, 'pdf')
+        self.assertTrue(pdf_bytes.startswith(b'%PDF'))
+        reader = pypdf.PdfReader(io.BytesIO(pdf_bytes))
+        extracted = '\n'.join(page.extract_text() or '' for page in reader.pages)
+        self.assertIn('Site Alpha', extracted)
+        self.assertIn('Site Beta', extracted)
+        self.assertIn(eng_a.name, extracted)
+        self.assertIn(eng_b.name, extracted)

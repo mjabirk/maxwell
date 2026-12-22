@@ -46,6 +46,16 @@
                     <field name="state" widget="statusbar" statusbar_visible="draft,confirmed"/>
                 </header>
                 <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button name="action_view_attendances"
+                                type="object"
+                                class="oe_stat_button"
+                                icon="fa-check-square-o"
+                                invisible="attendance_count == 0">
+                            <field name="attendance_count" widget="statinfo" string="Attendance Sheets"/>
+                        </button>
+                    </div>
+
                     <div class="alert alert-danger py-2 mb-3" role="alert" invisible="not is_entry_locked">
                         <strong>48-Hour Site Entry Lock:</strong> This deployment schedule is locked past operational cutoff.
                         <span invisible="not late_amendment_approved">
@@ -61,18 +71,17 @@
                     </div>
 
                     <group>
-                        <group string="Site &amp; Deployment Date">
-                            <field name="project_id" readonly="state != 'draft'"/>
+                        <group string="Deployment Date">
                             <field name="schedule_date" readonly="state != 'draft'"/>
-                            <field name="site_engineer_id" readonly="state != 'draft'"/>
-                            <field name="company_id" groups="base.group_multi_company"/>
+                            <field name="company_id" groups="base.group_multi_company" readonly="state != 'draft'"/>
                             <field name="is_entry_locked" invisible="1"/>
                             <field name="late_amendment_approved" invisible="1"/>
+                            <field name="attendance_count" invisible="1"/>
                         </group>
                         <group string="Shift Summary &amp; Handoff">
                             <field name="total_workers" readonly="1"/>
                             <field name="total_planned_hours" readonly="1" widget="float_time"/>
-                            <field name="attendance_id" readonly="1" invisible="not attendance_id"/>
+                            <field name="attendance_id" readonly="1" invisible="attendance_count != 1"/>
                         </group>
                     </group>
 
@@ -80,6 +89,8 @@
                         <page string="Scheduled Operatives (Double-Booking Protected)" name="page_lines">
                             <field name="line_ids" readonly="state != 'draft'">
                                 <list string="Workforce Lines" editable="bottom">
+                                    <field name="project_id" options="{'no_create': True}"/>
+                                    <field name="site_engineer_id" widget="many2one_avatar_user" optional="show"/>
                                     <field name="employee_id" options="{'no_create': True, 'no_open': True}" context="{'list_view_ref': 'contractor_core.view_employee_contractor_picker_list'}"/>
                                     <field name="worker_category" widget="badge"
                                            decoration-info="worker_category == 'permanent'"
@@ -104,11 +115,12 @@
         <field name="arch" type="xml">
             <list string="Site Staff Schedules" default_order="schedule_date desc">
                 <field name="name"/>
-                <field name="project_id"/>
                 <field name="schedule_date"/>
-                <field name="site_engineer_id"/>
+                <field name="project_ids" widget="many2many_tags"/>
+                <field name="site_engineer_ids" widget="many2many_tags" optional="show"/>
                 <field name="total_workers"/>
                 <field name="total_planned_hours" widget="float_time"/>
+                <field name="attendance_count" optional="show"/>
                 <field name="state" widget="badge"
                        decoration-info="state == 'draft'"
                        decoration-success="state == 'confirmed'"
@@ -124,9 +136,10 @@
         <field name="arch" type="xml">
             <search string="Search Site Staff Schedules">
                 <field name="name"/>
-                <field name="project_id"/>
-                <field name="site_engineer_id"/>
                 <field name="schedule_date"/>
+                <field name="project_ids" string="Project"/>
+                <field name="site_engineer_ids" string="Site Engineer"/>
+                <field name="line_ids" string="Operative" filter_domain="[('line_ids.employee_id.name', 'ilike', self)]"/>
                 <filter string="Draft" name="draft" domain="[('state', '=', 'draft')]"/>
                 <filter string="Confirmed" name="confirmed" domain="[('state', '=', 'confirmed')]"/>
                 <filter string="Cancelled" name="cancelled" domain="[('state', '=', 'cancelled')]"/>
@@ -136,10 +149,9 @@
                 <separator/>
                 <filter string="Today" name="today" domain="[('schedule_date', '=', context_today().strftime('%Y-%m-%d'))]"/>
                 <filter string="This Week (7d)" name="this_week" domain="[('schedule_date', '&gt;=', (context_today() - relativedelta(days=7)).strftime('%Y-%m-%d'))]"/>
-                <filter string="My Projects" name="my_projects" domain="[('project_id.user_id', '=', uid)]"/>
+                <filter string="My Projects" name="my_projects" domain="[('line_ids.project_id.user_id', '=', uid)]"/>
+                <filter string="My Site Assignments" name="my_site_assignments" domain="[('line_ids.site_engineer_id', '=', uid)]"/>
                 <group>
-                    <filter string="Project" name="group_by_project" context="{'group_by': 'project_id'}"/>
-                    <filter string="Site Engineer" name="group_by_engineer" context="{'group_by': 'site_engineer_id'}"/>
                     <filter string="Status" name="group_by_state" context="{'group_by': 'state'}"/>
                     <filter string="Schedule Date" name="group_by_date" context="{'group_by': 'schedule_date'}"/>
                 </group>
@@ -151,10 +163,9 @@
         <field name="name">contractor.site.schedule.calendar</field>
         <field name="model">contractor.site.schedule</field>
         <field name="arch" type="xml">
-            <calendar string="Site Staff Schedules Calendar" date_start="schedule_date" color="project_id" mode="month">
+            <calendar string="Site Staff Schedules Calendar" date_start="schedule_date" color="state" mode="month">
                 <field name="name"/>
-                <field name="project_id" filters="1"/>
-                <field name="site_engineer_id"/>
+                <field name="project_ids"/>
                 <field name="total_workers"/>
                 <field name="state"/>
             </calendar>
@@ -168,9 +179,8 @@
         <field name="search_view_id" ref="view_contractor_site_schedule_search"/>
         <field name="help" type="html">
             <p class="o_view_nocontent_smiling_face">
-                Plan next-day workforce deployment per project site with double-booking prevention.
+                Plan next-day workforce deployment across projects with double-booking prevention.
             </p>
         </field>
     </record>
 </odoo>
-

@@ -33,11 +33,17 @@
                 </h3>
             </xpath>
 
+            <!-- Site Engineer on Project Form -->
+            <xpath expr="//field[@name='user_id']" position="after">
+                <field name="site_engineer_id" widget="many2one_avatar_user"/>
+            </xpath>
+
             <!-- Financial Position & Contractual Values -->
             <xpath expr="//group" position="inside">
                 <group string="Contractual Scope &amp; VO Values"
                        groups="contractor_core.group_contractor_sales_admin,contractor_core.group_contractor_project_manager,contractor_core.group_contractor_procurement_officer,contractor_core.group_contractor_accountant,contractor_core.group_contractor_manager">
                     <field name="sale_order_id" readonly="1"/>
+                    <field name="ignore_budget_restriction"/>
                     <field name="baseline_contract_value" widget="monetary" options="{'currency_field': 'currency_id'}"/>
                     <field name="total_approved_vo_value" widget="monetary" options="{'currency_field': 'currency_id'}"/>
                     <field name="revised_contract_value" widget="monetary" options="{'currency_field': 'currency_id'}" class="oe_subtotal_footer_separator"/>
@@ -188,6 +194,8 @@
                 <field name="project_code" optional="show"/>
             </xpath>
             <xpath expr="//field[@name='partner_id']" position="after">
+                <field name="site_engineer_id" widget="many2one_avatar_user" optional="show"/>
+                <field name="ignore_budget_restriction" optional="show"/>
                 <field name="currency_id" column_invisible="1"/>
                 <field name="revised_contract_value"
                        widget="monetary"
@@ -205,9 +213,11 @@
         <field name="arch" type="xml">
             <xpath expr="//field[@name='name']" position="after">
                 <field name="project_code"/>
+                <field name="site_engineer_id"/>
             </xpath>
             <xpath expr="//filter[@name='own_projects']" position="after">
                 <filter string="Has Sales Contract" name="has_sales_contract" domain="[('sale_order_id', '!=', False)]"/>
+                <filter string="Ignore Budget Restriction" name="ignore_budget_restriction" domain="[('ignore_budget_restriction', '=', True)]"/>
             </xpath>
         </field>
     </record>

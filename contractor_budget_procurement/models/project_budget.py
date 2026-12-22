@@ -141,6 +141,10 @@ class ContractorProjectBudget(models.Model):
         if not project_id:
             return True
 
+        project = self.env['project.project'].sudo().browse(project_id)
+        if getattr(project, 'ignore_budget_restriction', False):
+            return True
+
         budget = self.search([
             ('project_id', '=', project_id),
             ('is_active', '=', True),
@@ -633,7 +637,11 @@ class ContractorBudgetRevision(models.Model):
             self.budget_id.line_ids.sudo()._compute_line_consumption()
             block_lines = self.budget_id.line_ids.filtered(lambda l: l.block_type == self.cost_head)
             remaining_block = sum(block_lines.mapped('remaining_budget'))
-            if abs(self.revision_amount) > remaining_block and not self.budget_id.override_approved:
+            if (
+                abs(self.revision_amount) > remaining_block
+                and not self.budget_id.override_approved
+                and not getattr(self.budget_id.project_id, 'ignore_budget_restriction', False)
+            ):
                 raise UserError(_(
                     "Budget Revision Blocked:\n\n"
                     "Cannot reduce cost head '%s' by %s %.2f because only %s %.2f remains "
@@ -681,7 +689,11 @@ class ContractorBudgetRevision(models.Model):
             self.budget_id.line_ids.sudo()._compute_line_consumption()
             block_lines = self.budget_id.line_ids.filtered(lambda l: l.block_type == self.cost_head)
             remaining_block = sum(block_lines.mapped('remaining_budget'))
-            if abs(self.revision_amount) > remaining_block and not self.budget_id.override_approved:
+            if (
+                abs(self.revision_amount) > remaining_block
+                and not self.budget_id.override_approved
+                and not getattr(self.budget_id.project_id, 'ignore_budget_restriction', False)
+            ):
                 raise UserError(_(
                     "Budget Revision Blocked:\n\n"
                     "Cannot reduce cost head '%s' by %s %.2f because only %s %.2f remains "

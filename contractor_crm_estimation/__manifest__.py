@@ -61,6 +61,7 @@ This module provides complete front-end commercial lifecycle governance for cont
         'views/crm_lead_views.xml',
         'views/sale_order_views.xml',
         'views/project_project_views.xml',
+        'views/account_analytic_account_views.xml',
         'views/project_budget_views.xml',
         'views/variation_order_views.xml',
         'views/negotiation_wizard_views.xml',

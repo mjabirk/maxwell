@@ -19,7 +19,11 @@
 
     <template id="report_site_staff_schedule_document">
         <t t-set="company" t-value="(o.company_id or res_company) or env.company"/>
-        <t t-set="supervisor_phone" t-value="o.site_engineer_id.sudo().partner_id.phone if o.site_engineer_id else ''"/>
+        <t t-set="project_groups" t-value="o._get_report_project_groups()"/>
+        <t t-set="is_single_project" t-value="len(project_groups) == 1"/>
+        <t t-set="banner_title" t-value="project_groups[0]['project'].name if is_single_project else ('All Projects (%d Sites)' % len(project_groups) if project_groups else o.name)"/>
+        <t t-set="single_eng" t-value="project_groups[0]['engineer'] if is_single_project else False"/>
+        <t t-set="supervisor_phone" t-value="project_groups[0]['engineer_phone'] if is_single_project else ''"/>
         <t t-set="status_bg" t-value="'#16a34a' if o.state == 'confirmed' else ('#d97706' if o.state == 'draft' else '#64748b')"/>
         <t t-set="status_label" t-value="'CONFIRMED' if o.state == 'confirmed' else ('DRAFT' if o.state == 'draft' else 'CANCELLED')"/>
 
@@ -42,7 +46,7 @@
                     </tr>
                 </table>
 
-                <div style="font-size: 20px; font-weight: bold; color: #ffffff; line-height: 1.25; margin-top: 8px;" t-out="o.project_id.name or o.name"/>
+                <div style="font-size: 20px; font-weight: bold; color: #ffffff; line-height: 1.25; margin-top: 8px;" t-out="banner_title"/>
 
                 <div style="background-color: #1c416f; border-radius: 6px; padding: 7px 10px; margin-top: 8px;">
                     <table style="width: 100%; border-collapse: collapse;">
@@ -77,14 +81,20 @@
                         <div style="font-size: 13px; font-weight: bold; color: #0f2a4a; margin-top: 4px;" t-out="o.name"/>
                     </td>
                 </tr>
-                <tr>
+                <tr t-if="is_single_project">
                     <td colspan="3" style="padding: 7px 10px; border-top: 1px solid #cbd5e1; font-size: 13px; color: #1e293b;">
                         <span style="color: #475569;">Site Supervisor:</span>
-                        <strong t-out="o.site_engineer_id.name or '-'"/>
+                        <strong t-out="single_eng.name if single_eng else '-'"/>
                         <t t-if="supervisor_phone">
                             <span style="color: #64748b;"> · Tel: </span>
                             <strong t-out="supervisor_phone"/>
                         </t>
+                    </td>
+                </tr>
+                <tr t-elif="project_groups">
+                    <td colspan="3" style="padding: 7px 10px; border-top: 1px solid #cbd5e1; font-size: 13px; color: #1e293b;">
+                        <span style="color: #475569;">Project Sites Covered:</span>
+                        <strong t-out="len(project_groups)"/>
                     </td>
                 </tr>
             </table>
@@ -104,18 +114,34 @@
                             No operatives scheduled for this deployment date.
                         </td>
                     </tr>
-                    <t t-foreach="o.line_ids" t-as="line">
-                        <tr t-att-style="'page-break-inside: avoid; background-color: %s; border-bottom: 1px solid #cbd5e1;' % ('#ffffff' if line_index % 2 == 0 else '#f8fafc')">
-                            <td style="padding: 10px 4px; text-align: center; vertical-align: top; font-weight: bold; font-size: 14px; color: #475569;" t-out="line_index + 1"/>
-                            <td style="padding: 10px 6px; text-align: left; vertical-align: top;">
-                                <div style="font-size: 15px; font-weight: bold; color: #0f172a; line-height: 1.25;" t-out="line.employee_id.name"/>
-                                <div t-if="line.job_title_id" style="font-size: 12.5px; color: #475569; margin-top: 2px;" t-out="line.job_title_id.name"/>
-                                <div t-if="line.notes" style="display: inline-block; margin-top: 4px; background-color: #e0f2fe; color: #0c4a6e; border: 1px solid #bae6fd; border-radius: 4px; padding: 2px 7px; font-size: 12.5px; font-weight: bold;" t-out="line.notes"/>
-                            </td>
-                            <td style="padding: 10px 8px; text-align: right; vertical-align: middle;">
-                                <span style="display: inline-block; background-color: #f1f5f9; color: #0f2a4a; border: 1px solid #94a3b8; border-radius: 6px; padding: 4px 8px; font-size: 14px; font-weight: bold; white-space: nowrap;" t-out="o.format_shift_hours(line.planned_shift_hours)"/>
+                    <t t-set="global_idx" t-value="0"/>
+                    <t t-foreach="project_groups" t-as="pg">
+                        <tr t-if="not is_single_project" style="background-color: #e2e8f0; border-top: 2px solid #0f2a4a; border-bottom: 1px solid #94a3b8; page-break-after: avoid;">
+                            <td colspan="3" style="padding: 7px 8px; text-align: left; font-size: 13px; color: #0f2a4a;">
+                                <strong t-out="pg['project'].name"/>
+                                <t t-if="pg['engineer']">
+                                    <span style="color: #475569; font-weight: normal;"> — Site Eng: </span>
+                                    <strong t-out="pg['engineer'].name"/>
+                                    <t t-if="pg['engineer_phone']">
+                                        <span style="color: #64748b; font-weight: normal;"> (<t t-out="pg['engineer_phone']"/>)</span>
+                                    </t>
+                                </t>
                             </td>
                         </tr>
+                        <t t-foreach="pg['lines']" t-as="line">
+                            <t t-set="global_idx" t-value="global_idx + 1"/>
+                            <tr t-att-style="'page-break-inside: avoid; background-color: %s; border-bottom: 1px solid #cbd5e1;' % ('#ffffff' if line_index % 2 == 0 else '#f8fafc')">
+                                <td style="padding: 10px 4px; text-align: center; vertical-align: top; font-weight: bold; font-size: 14px; color: #475569;" t-out="global_idx"/>
+                                <td style="padding: 10px 6px; text-align: left; vertical-align: top;">
+                                    <div style="font-size: 15px; font-weight: bold; color: #0f172a; line-height: 1.25;" t-out="line.employee_id.name"/>
+                                    <div t-if="line.job_title_id" style="font-size: 12.5px; color: #475569; margin-top: 2px;" t-out="line.job_title_id.name"/>
+                                    <div t-if="line.notes" style="display: inline-block; margin-top: 4px; background-color: #e0f2fe; color: #0c4a6e; border: 1px solid #bae6fd; border-radius: 4px; padding: 2px 7px; font-size: 12.5px; font-weight: bold;" t-out="line.notes"/>
+                                </td>
+                                <td style="padding: 10px 8px; text-align: right; vertical-align: middle;">
+                                    <span style="display: inline-block; background-color: #f1f5f9; color: #0f2a4a; border: 1px solid #94a3b8; border-radius: 6px; padding: 4px 8px; font-size: 14px; font-weight: bold; white-space: nowrap;" t-out="o.format_shift_hours(line.planned_shift_hours)"/>
+                                </td>
+                            </tr>
+                        </t>
                     </t>
                 </tbody>
             </table>
@@ -130,7 +156,7 @@
             <table style="width: 100%; border-collapse: collapse; border-top: 1px solid #cbd5e1; padding-top: 4px; font-family: 'Liberation Sans', Arial, sans-serif; font-size: 10px; color: #64748b;">
                 <tr>
                     <td style="padding-top: 4px; text-align: left;">
-                        <span t-out="company.name"/> · <span t-out="o.project_id.name or o.name"/>
+                        <span t-out="company.name"/> · <span t-out="project_groups[0]['project'].name if is_single_project else o.name"/>
                     </td>
                     <td style="padding-top: 4px; text-align: right; white-space: nowrap;">
                         Page <span class="page"/> / <span class="topage"/>

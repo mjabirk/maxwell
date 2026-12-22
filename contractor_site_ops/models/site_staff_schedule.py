@@ -25,19 +25,12 @@ class ContractorSiteSchedule(models.Model):
         default=lambda self: _('New Schedule'),
         index=True,
     )
-    project_id = fields.Many2one(
-        'project.project',
-        string='Project Site',
-        required=True,
-        index=True,
-        tracking=True,
-    )
     company_id = fields.Many2one(
         'res.company',
         string='Company',
-        related='project_id.company_id',
-        store=True,
-        readonly=True,
+        required=True,
+        default=lambda self: self.env.company,
+        index=True,
     )
     schedule_date = fields.Date(
         string='Deployment Date',
@@ -46,12 +39,6 @@ class ContractorSiteSchedule(models.Model):
         tracking=True,
         index=True,
         help='Target operational date for scheduled workforce on site (typically next working day).',
-    )
-    site_engineer_id = fields.Many2one(
-        'res.users',
-        string='Site Engineer / Scheduler',
-        default=lambda self: self.env.user,
-        tracking=True,
     )
     state = fields.Selection([
         ('draft', 'Draft Schedule'),
@@ -64,6 +51,18 @@ class ContractorSiteSchedule(models.Model):
         'schedule_id',
         string='Scheduled Operatives',
         copy=True,
+    )
+    project_ids = fields.Many2many(
+        'project.project',
+        string='Projects',
+        compute='_compute_line_summary',
+        search='_search_project_ids',
+    )
+    site_engineer_ids = fields.Many2many(
+        'res.users',
+        string='Site Engineers',
+        compute='_compute_line_summary',
+        search='_search_site_engineer_ids',
     )
     total_workers = fields.Integer(
         string='Total Operatives',
@@ -81,11 +80,62 @@ class ContractorSiteSchedule(models.Model):
         readonly=True,
         copy=False,
     )
-
-    _check_uniq_project_schedule_date = models.Constraint(
-        'UNIQUE(project_id, schedule_date)',
-        'A site staff schedule already exists for this Project on this deployment date!'
+    attendance_ids = fields.One2many(
+        'contractor.site.attendance',
+        'schedule_id',
+        string='Generated Attendance Sheets',
+        readonly=True,
     )
+    attendance_count = fields.Integer(
+        string='Attendance Sheets',
+        compute='_compute_attendance_count',
+    )
+
+    def _auto_init(self):
+        res = super()._auto_init()
+        cr = self.env.cr
+        cr.execute(
+            "ALTER TABLE contractor_site_schedule "
+            "DROP CONSTRAINT IF EXISTS contractor_site_schedule_check_uniq_project_schedule_date"
+        )
+        cr.execute("""
+            SELECT column_name
+            FROM information_schema.columns
+            WHERE table_name = 'contractor_site_schedule'
+              AND column_name = 'project_id'
+        """)
+        if cr.fetchone():
+            cr.execute("""
+                UPDATE contractor_site_schedule s
+                SET company_id = p.company_id
+                FROM project_project p
+                WHERE s.project_id = p.id
+                  AND s.company_id IS NULL
+                  AND p.company_id IS NOT NULL
+            """)
+        cr.execute("""
+            UPDATE contractor_site_schedule
+            SET company_id = (SELECT id FROM res_company ORDER BY id LIMIT 1)
+            WHERE company_id IS NULL
+        """)
+        return res
+
+    @api.depends('line_ids.project_id', 'line_ids.site_engineer_id')
+    def _compute_line_summary(self):
+        for sch in self:
+            sch.project_ids = sch.line_ids.mapped('project_id')
+            sch.site_engineer_ids = sch.line_ids.mapped('site_engineer_id')
+
+    def _search_project_ids(self, operator, value):
+        return [('line_ids.project_id', operator, value)]
+
+    def _search_site_engineer_ids(self, operator, value):
+        return [('line_ids.site_engineer_id', operator, value)]
+
+    @api.depends('attendance_ids')
+    def _compute_attendance_count(self):
+        for sch in self:
+            sch.attendance_count = len(sch.attendance_ids)
 
     @api.depends('line_ids.planned_shift_hours')
     def _compute_totals(self):
@@ -100,12 +150,40 @@ class ContractorSiteSchedule(models.Model):
                 vals['name'] = self.env['ir.sequence'].next_by_code('contractor.site.schedule') or _('New Schedule')
         return super().create(vals_list)
 
+    def _get_report_project_groups(self):
+        """Return schedule lines grouped by project in order of first appearance."""
+        self.ensure_one()
+        groups = []
+        by_project = {}
+        for line in self.line_ids:
+            pid = line.project_id.id
+            if pid not in by_project:
+                eng = line.site_engineer_id or line.project_id.site_engineer_id
+                entry = {
+                    'project': line.project_id,
+                    'engineer': eng,
+                    'engineer_phone': eng.sudo().partner_id.phone if eng else '',
+                    'lines': self.env['contractor.site.schedule.line'],
+                }
+                by_project[pid] = entry
+                groups.append(entry)
+            elif not by_project[pid]['engineer'] and (line.site_engineer_id or line.project_id.site_engineer_id):
+                eng = line.site_engineer_id or line.project_id.site_engineer_id
+                by_project[pid]['engineer'] = eng
+                by_project[pid]['engineer_phone'] = eng.sudo().partner_id.phone if eng else ''
+            by_project[pid]['lines'] |= line
+        return groups
+
     def get_schedule_report_filename(self):
         self.ensure_one()
-        project_name = (self.project_id.name or self.name or 'Site Schedule')
-        project_name = project_name.replace('/', '-').replace('\\', '-').strip()
+        projects = self.line_ids.mapped('project_id')
+        if len(projects) == 1:
+            base_name = projects.name or self.name or 'Site Schedule'
+        else:
+            base_name = self.name or 'Site Schedule'
+        base_name = base_name.replace('/', '-').replace('\\', '-').strip()
         date_str = self.schedule_date.strftime('%Y-%m-%d') if self.schedule_date else ''
-        return f"{project_name} - {date_str}" if date_str else project_name
+        return f"{base_name} - {date_str}" if date_str else base_name
 
     @api.model
     def format_shift_hours(self, hours):
@@ -123,77 +201,135 @@ class ContractorSiteSchedule(models.Model):
         self.ensure_one()
         return self.env.ref('contractor_site_ops.action_report_site_staff_schedule').report_action(self)
 
+    def action_view_attendances(self):
+        self.ensure_one()
+        if len(self.attendance_ids) == 1:
+            return {
+                'name': _('Site Attendance Sheet'),
+                'type': 'ir.actions.act_window',
+                'res_model': 'contractor.site.attendance',
+                'res_id': self.attendance_ids.id,
+                'view_mode': 'form',
+                'target': 'current',
+            }
+        return {
+            'name': _('Site Attendance Sheets'),
+            'type': 'ir.actions.act_window',
+            'res_model': 'contractor.site.attendance',
+            'view_mode': 'list,form',
+            'domain': [('schedule_id', '=', self.id)],
+            'context': {'default_schedule_id': self.id},
+        }
+
     def action_confirm_schedule(self):
-        """Confirms next-day schedule and auto-populates site attendance sheet for the engineer."""
+        """Confirms schedule and generates/updates a separate Daily Site Attendance sheet per project."""
         self.ensure_one()
         self._ensure_state('draft', _("confirm schedule"))
         if not self.line_ids:
             raise UserError(_("Please add at least one operative to the deployment schedule."))
 
-        # Check or create attendance sheet for project and date
-        attendance = self.env['contractor.site.attendance'].search([
-            ('project_id', '=', self.project_id.id),
-            ('attendance_date', '=', self.schedule_date),
-        ], limit=1)
+        missing_project_lines = self.line_ids.filtered(lambda l: not l.project_id)
+        if missing_project_lines:
+            raise UserError(_("Please select a Project Site on every schedule line before confirming."))
 
-        attendance_lines = []
+        lines_by_project = {}
+        project_order = []
         for line in self.line_ids:
-            attendance_lines.append((0, 0, {
-                'employee_id': line.employee_id.id,
-                'scheduled_hours': line.planned_shift_hours,
-                'regular_hours': line.planned_shift_hours,
-                'attendance_status': 'present',
-                'work_zone': line.notes or '',
-            }))
+            pid = line.project_id.id
+            if pid not in lines_by_project:
+                lines_by_project[pid] = (line.project_id, [])
+                project_order.append(pid)
+            lines_by_project[pid][1].append(line)
 
-        if not attendance:
-            attendance = self.env['contractor.site.attendance'].create({
-                'project_id': self.project_id.id,
-                'attendance_date': self.schedule_date,
-                'schedule_id': self.id,
-                'line_ids': attendance_lines,
-            })
-        else:
-            if attendance.state == 'draft':
-                # Replace or add lines
-                attendance.line_ids.unlink()
-                attendance.write({
+        Attendance = self.env['contractor.site.attendance']
+        generated_attendances = Attendance.browse()
+        for pid in project_order:
+            project, plines = lines_by_project[pid]
+            site_eng = next(
+                (l.site_engineer_id for l in plines if l.site_engineer_id),
+                project.site_engineer_id or self.env.user,
+            )
+
+            attendance_lines = []
+            for line in plines:
+                attendance_lines.append((0, 0, {
+                    'employee_id': line.employee_id.id,
+                    'scheduled_hours': line.planned_shift_hours,
+                    'regular_hours': line.planned_shift_hours,
+                    'attendance_status': 'present',
+                    'work_zone': line.notes or '',
+                }))
+
+            attendance = Attendance.search([
+                ('project_id', '=', project.id),
+                ('attendance_date', '=', self.schedule_date),
+            ], limit=1)
+
+            if not attendance:
+                attendance = Attendance.create({
+                    'project_id': project.id,
+                    'attendance_date': self.schedule_date,
+                    'site_engineer_id': site_eng.id if site_eng else self.env.user.id,
                     'schedule_id': self.id,
                     'line_ids': attendance_lines,
                 })
+            elif attendance.state == 'draft':
+                attendance.line_ids.unlink()
+                update_vals = {
+                    'schedule_id': self.id,
+                    'line_ids': attendance_lines,
+                }
+                if site_eng:
+                    update_vals['site_engineer_id'] = site_eng.id
+                attendance.write(update_vals)
+
+            generated_attendances |= attendance
 
         self.with_context(bypass_state_lock=True).write({
             'state': 'confirmed',
-            'attendance_id': attendance.id,
+            'attendance_id': generated_attendances[:1].id if generated_attendances else False,
         })
 
+        links = Markup(', ').join(
+            Markup("<a href='#' data-oe-model='contractor.site.attendance' data-oe-id='%s'>%s (%s)</a>") % (
+                att.id, att.name, att.project_id.name
+            )
+            for att in generated_attendances
+        )
         self.message_post(
-            body=Markup(_("<strong>Schedule Confirmed:</strong> Pre-populated Site Attendance Sheet <a href='#' data-oe-model='contractor.site.attendance' data-oe-id='%s'>%s</a> for %d operatives.")) % (
-                attendance.id, attendance.name, len(self.line_ids)
+            body=Markup(_("<strong>Schedule Confirmed:</strong> Pre-populated %d Site Attendance Sheet(s): %s for %d operatives.")) % (
+                len(generated_attendances), links, len(self.line_ids)
             ),
             message_type='notification',
             subtype_xmlid='mail.mt_note',
         )
 
+        if len(generated_attendances) == 1:
+            return {
+                'name': _('Site Attendance Sheet'),
+                'type': 'ir.actions.act_window',
+                'res_model': 'contractor.site.attendance',
+                'res_id': generated_attendances.id,
+                'view_mode': 'form',
+                'target': 'current',
+            }
         return {
-            'name': _('Site Attendance Sheet'),
+            'name': _('Generated Site Attendance Sheets'),
             'type': 'ir.actions.act_window',
             'res_model': 'contractor.site.attendance',
-            'res_id': attendance.id,
-            'view_mode': 'form',
+            'view_mode': 'list,form',
+            'domain': [('id', 'in', generated_attendances.ids)],
             'target': 'current',
         }
 
     def action_copy_previous_schedule(self):
-        """Pre-fill draft schedule lines from the latest schedule on this project."""
+        """Pre-fill draft schedule lines from the latest non-cancelled schedule."""
         self.ensure_one()
         self._ensure_state('draft', _("copy previous schedule"))
-        if not self.project_id:
-            raise UserError(_("Please select a Project Site before copying a previous schedule."))
 
         prev_schedule = self.search([
-            ('project_id', '=', self.project_id.id),
             ('id', '!=', self.id),
+            ('company_id', '=', self.company_id.id),
             ('state', '!=', 'cancelled'),
         ], order='schedule_date desc, id desc', limit=1)
 
@@ -203,7 +339,7 @@ class ContractorSiteSchedule(models.Model):
                 'tag': 'display_notification',
                 'params': {
                     'title': _('No Previous Schedule Found'),
-                    'message': _("No prior deployment schedule was found for project '%s'.") % self.project_id.display_name,
+                    'message': _('No prior deployment schedule was found to copy.'),
                     'type': 'warning',
                     'sticky': False,
                 },
@@ -213,7 +349,10 @@ class ContractorSiteSchedule(models.Model):
         new_lines = []
         for sline in prev_schedule.line_ids:
             if sline.employee_id.id not in existing_emp_ids and sline.employee_id.active:
+                eng = sline.site_engineer_id or sline.project_id.site_engineer_id
                 new_lines.append((0, 0, {
+                    'project_id': sline.project_id.id,
+                    'site_engineer_id': eng.id if eng else False,
                     'employee_id': sline.employee_id.id,
                     'planned_shift_hours': sline.planned_shift_hours or 8.0,
                     'notes': sline.notes or '',
@@ -240,7 +379,7 @@ class ContractorSiteSchedule(models.Model):
         self.with_context(bypass_state_lock=True).write({'state': 'cancelled'})
 
     def action_reset_to_draft(self):
-        """Resets a cancelled deployment schedule back to Draft so the (Project, Date) slot can be revised."""
+        """Resets a cancelled deployment schedule back to Draft for revision."""
         self.ensure_one()
         self._ensure_state('cancelled', _("reset schedule to draft"))
         if not (
@@ -262,7 +401,7 @@ class ContractorSiteScheduleLine(models.Model):
     _name = 'contractor.site.schedule.line'
     _description = 'Site Schedule Operative Line'
     _inherit = ['contractor.line.state.lock.mixin']
-    _order = 'employee_id, id'
+    _order = 'project_id, employee_id, id'
     _line_parent_field = 'schedule_id'
 
     schedule_id = fields.Many2one(
@@ -273,10 +412,14 @@ class ContractorSiteScheduleLine(models.Model):
     )
     project_id = fields.Many2one(
         'project.project',
-        string='Project',
-        related='schedule_id.project_id',
-        store=True,
-        readonly=True,
+        string='Project Site',
+        required=True,
+        index=True,
+    )
+    site_engineer_id = fields.Many2one(
+        'res.users',
+        string='Site Engineer',
+        index=True,
     )
     schedule_date = fields.Date(
         string='Deployment Date',
@@ -312,9 +455,77 @@ class ContractorSiteScheduleLine(models.Model):
         string='Assigned Zone / Task',
     )
 
-    @api.constrains('employee_id', 'schedule_date')
+    def _auto_init(self):
+        res = super()._auto_init()
+        cr = self.env.cr
+        cr.execute("""
+            SELECT column_name
+            FROM information_schema.columns
+            WHERE table_name = 'contractor_site_schedule'
+              AND column_name IN ('project_id', 'site_engineer_id')
+        """)
+        legacy_cols = {row[0] for row in cr.fetchall()}
+        if 'project_id' in legacy_cols:
+            cr.execute("""
+                UPDATE contractor_site_schedule_line sl
+                SET project_id = s.project_id
+                FROM contractor_site_schedule s
+                WHERE sl.schedule_id = s.id
+                  AND sl.project_id IS NULL
+                  AND s.project_id IS NOT NULL
+            """)
+        if 'site_engineer_id' in legacy_cols:
+            cr.execute("""
+                UPDATE contractor_site_schedule_line sl
+                SET site_engineer_id = s.site_engineer_id
+                FROM contractor_site_schedule s
+                WHERE sl.schedule_id = s.id
+                  AND sl.site_engineer_id IS NULL
+                  AND s.site_engineer_id IS NOT NULL
+            """)
+        cr.execute("""
+            UPDATE contractor_site_schedule_line sl
+            SET site_engineer_id = p.site_engineer_id
+            FROM project_project p
+            WHERE sl.project_id = p.id
+              AND sl.site_engineer_id IS NULL
+              AND p.site_engineer_id IS NOT NULL
+        """)
+        return res
+
+    @api.onchange('project_id')
+    def _onchange_project_id(self):
+        if self.project_id:
+            self.site_engineer_id = self.project_id.site_engineer_id or False
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        project_ids = {
+            vals['project_id']
+            for vals in vals_list
+            if vals.get('project_id') and not vals.get('site_engineer_id')
+        }
+        proj_eng_map = {}
+        if project_ids:
+            for proj in self.env['project.project'].sudo().browse(list(project_ids)):
+                if proj.site_engineer_id:
+                    proj_eng_map[proj.id] = proj.site_engineer_id.id
+        for vals in vals_list:
+            if vals.get('project_id') and not vals.get('site_engineer_id'):
+                eng_id = proj_eng_map.get(vals['project_id'])
+                if eng_id:
+                    vals['site_engineer_id'] = eng_id
+        return super().create(vals_list)
+
+    def write(self, vals):
+        if vals.get('project_id') and 'site_engineer_id' not in vals:
+            proj = self.env['project.project'].sudo().browse(vals['project_id'])
+            vals = dict(vals, site_engineer_id=proj.site_engineer_id.id if proj.site_engineer_id else False)
+        return super().write(vals)
+
+    @api.constrains('employee_id', 'schedule_date', 'project_id')
     def _check_double_booking(self):
-        """Hard-Stop: Strictly prevents the same operative from being scheduled on multiple projects on the same date."""
+        """Hard-Stop: Strictly prevents the same operative from being scheduled on multiple projects (or duplicated) on the same date."""
         for line in self:
             if not line.employee_id or not line.schedule_date:
                 continue
@@ -327,11 +538,14 @@ class ContractorSiteScheduleLine(models.Model):
             ])
 
             for conflict in conflicting:
+                job_name = line.job_title_id.name or _('Operative')
                 if conflict.project_id.id != line.project_id.id:
-                    job_name = line.job_title_id.name or _('Operative')
                     raise ValidationError(_(
                         "Site Staff Double-Booking Hard-Stop:\n\n"
                         "Operative '%s' (%s) is already scheduled on Project '%s' for deployment date '%s'.\n\n"
                         "An employee cannot be scheduled across multiple project sites on the same working day."
                     ) % (line.employee_id.name, job_name, conflict.project_id.name, line.schedule_date))
-
+                raise ValidationError(_(
+                    "Duplicate Schedule Entry:\n\n"
+                    "Operative '%s' (%s) is already scheduled on Project '%s' for deployment date '%s'."
+                ) % (line.employee_id.name, job_name, conflict.project_id.name, line.schedule_date))

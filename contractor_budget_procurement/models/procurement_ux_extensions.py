@@ -257,11 +257,12 @@ class ContractorMaterialRequisitionUx(models.Model):
     )
     budget_traffic_status = fields.Selection([
         ('within_budget', 'Within Budget'),
+        ('budget_ignored', 'Budget Restriction Ignored'),
         ('exceeds_budget', 'Exceeds Budget - Override Required'),
         ('no_budget', 'No Active Project Budget'),
     ], string='Budget Health', compute='_compute_live_budget_bar')
 
-    @api.depends('project_id', 'total_estimated_amount', 'state', 'purchase_order_ids.state')
+    @api.depends('project_id', 'project_id.ignore_budget_restriction', 'total_estimated_amount', 'state', 'purchase_order_ids.state')
     def _compute_live_budget_bar(self):
         for mr in self:
             mr.order_total = mr.total_estimated_amount or 0.0
@@ -270,13 +271,14 @@ class ContractorMaterialRequisitionUx(models.Model):
                 mr.budget_traffic_status = 'no_budget'
                 continue
 
+            ignore_budget = bool(getattr(mr.project_id, 'ignore_budget_restriction', False))
             budget = self.env['contractor.project.budget'].search([
                 ('project_id', '=', mr.project_id.id),
                 ('is_active', '=', True),
             ], limit=1)
             if not budget:
                 mr.budget_remaining_before = 0.0
-                mr.budget_traffic_status = 'no_budget'
+                mr.budget_traffic_status = 'budget_ignored' if ignore_budget else 'no_budget'
                 continue
 
             budget.line_ids.sudo()._compute_line_consumption()
@@ -287,7 +289,9 @@ class ContractorMaterialRequisitionUx(models.Model):
             ):
                 rem += mr.order_total
             mr.budget_remaining_before = rem
-            if mr.order_total <= rem or budget.override_approved:
+            if ignore_budget:
+                mr.budget_traffic_status = 'budget_ignored'
+            elif mr.order_total <= rem or budget.override_approved:
                 mr.budget_traffic_status = 'within_budget'
             else:
                 mr.budget_traffic_status = 'exceeds_budget'
@@ -325,11 +329,12 @@ class PurchaseOrderBudgetUx(models.Model):
     )
     budget_traffic_status = fields.Selection([
         ('within_budget', 'Within Budget'),
+        ('budget_ignored', 'Budget Restriction Ignored'),
         ('exceeds_budget', 'Exceeds Budget - Override Required'),
         ('no_budget', 'No Active Project Budget'),
     ], string='Budget Health', compute='_compute_live_budget_bar')
 
-    @api.depends('project_id', 'cost_head', 'amount_total', 'amount_untaxed', 'state', 'order_line.price_subtotal', 'order_line.qty_invoiced', 'order_line.cost_head')
+    @api.depends('project_id', 'project_id.ignore_budget_restriction', 'cost_head', 'amount_total', 'amount_untaxed', 'state', 'order_line.price_subtotal', 'order_line.qty_invoiced', 'order_line.cost_head')
     def _compute_live_budget_bar(self):
         for po in self:
             po.order_total = po.amount_total or 0.0
@@ -338,13 +343,14 @@ class PurchaseOrderBudgetUx(models.Model):
                 po.budget_traffic_status = 'no_budget'
                 continue
 
+            ignore_budget = bool(getattr(po.project_id, 'ignore_budget_restriction', False))
             budget = self.env['contractor.project.budget'].search([
                 ('project_id', '=', po.project_id.id),
                 ('is_active', '=', True),
             ], limit=1)
             if not budget:
                 po.budget_remaining_before = 0.0
-                po.budget_traffic_status = 'no_budget'
+                po.budget_traffic_status = 'budget_ignored' if ignore_budget else 'no_budget'
                 continue
 
             budget.line_ids.sudo()._compute_line_consumption()
@@ -359,7 +365,9 @@ class PurchaseOrderBudgetUx(models.Model):
                 )
                 rem += unbilled
             po.budget_remaining_before = rem
-            if po.order_total <= rem or budget.override_approved:
+            if ignore_budget:
+                po.budget_traffic_status = 'budget_ignored'
+            elif po.order_total <= rem or budget.override_approved:
                 po.budget_traffic_status = 'within_budget'
             else:
                 po.budget_traffic_status = 'exceeds_budget'
