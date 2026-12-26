@@ -97,7 +97,10 @@
                                            decoration-warning="worker_category == 'temporary'"
                                            decoration-success="worker_category == 'manpower_supply'"/>
                                     <field name="job_title_id"/>
-                                    <field name="planned_shift_hours" widget="float_time" sum="Total Planned Hours"/>
+                                    <field name="pickup_time" optional="show"/>
+                                    <field name="shift_start" required="1"/>
+                                    <field name="shift_end" required="1" widget="datetime_dynamic_min" options="{'min_date_field': 'shift_start'}"/>
+                                    <field name="planned_shift_hours" string="Duration" widget="float_time" readonly="1" sum="Total Planned Hours"/>
                                     <field name="notes"/>
                                 </list>
                             </field>

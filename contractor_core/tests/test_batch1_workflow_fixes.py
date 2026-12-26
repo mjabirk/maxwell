@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 import io
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 
 import pypdf
 
@@ -832,3 +832,140 @@ class TestBatch1WorkflowFixes(TransactionCase):
         self.assertIn('Site Beta', extracted)
         self.assertIn(eng_a.name, extracted)
         self.assertIn(eng_b.name, extracted)
+
+    def test_13_site_staff_schedule_shift_times_pickup_and_report(self):
+        """Schedule lines auto-compute duration from shift_start/shift_end, validate future end, copy offset, and render on PDF."""
+        sched_date = fields.Date.today() + timedelta(days=6)
+        next_date = sched_date + timedelta(days=1)
+
+        pickup_1 = datetime.combine(sched_date, time(5, 30))
+        start_1 = datetime.combine(sched_date, time(6, 30))
+        end_1 = datetime.combine(sched_date, time(15, 0))  # 8.5h same-day
+
+        pickup_2 = datetime.combine(sched_date, time(21, 0))
+        start_2 = datetime.combine(sched_date, time(22, 0))
+        end_2 = datetime.combine(next_date, time(6, 0))  # 8.0h overnight
+
+        sched = self.env['contractor.site.schedule'].with_user(self.user_hr).create({
+            'schedule_date': sched_date,
+            'line_ids': [
+                (0, 0, {
+                    'project_id': self.project.id,
+                    'employee_id': self.emp_perm.id,
+                    'pickup_time': pickup_1,
+                    'shift_start': start_1,
+                    'shift_end': end_1,
+                    'notes': 'Zone Day',
+                }),
+                (0, 0, {
+                    'project_id': self.project.id,
+                    'employee_id': self.emp_temp.id,
+                    'pickup_time': pickup_2,
+                    'shift_start': start_2,
+                    'shift_end': end_2,
+                    'notes': 'Zone Night',
+                }),
+            ],
+        })
+        line_1 = sched.line_ids.filtered(lambda l: l.employee_id == self.emp_perm)
+        line_2 = sched.line_ids.filtered(lambda l: l.employee_id == self.emp_temp)
+        self.assertAlmostEqual(line_1.planned_shift_hours, 8.5, places=2)
+        self.assertAlmostEqual(line_2.planned_shift_hours, 8.0, places=2)
+        self.assertAlmostEqual(sched.total_planned_hours, 16.5, places=2)
+
+        # Updating shift_end recalculates planned_shift_hours & total_planned_hours
+        line_1.with_user(self.user_hr).write({'shift_end': datetime.combine(sched_date, time(16, 0))})
+        self.assertAlmostEqual(line_1.planned_shift_hours, 9.5, places=2)
+        self.assertAlmostEqual(sched.total_planned_hours, 17.5, places=2)
+        line_1.with_user(self.user_hr).write({'shift_end': end_1})
+        self.assertAlmostEqual(line_1.planned_shift_hours, 8.5, places=2)
+
+        # Constraint: shift_end == shift_start raises ValidationError
+        with self.assertRaises(ValidationError):
+            line_1.with_user(self.user_hr).write({'shift_end': start_1})
+
+        # Constraint: shift_end < shift_start on write raises ValidationError
+        with self.assertRaises(ValidationError):
+            line_1.with_user(self.user_hr).write({'shift_end': start_1 - timedelta(hours=1)})
+
+        # Constraint: shift_end < shift_start on create raises ValidationError
+        bad_date = sched_date + timedelta(days=2)
+        with self.assertRaises(ValidationError):
+            self.env['contractor.site.schedule'].with_user(self.user_hr).create({
+                'schedule_date': bad_date,
+                'line_ids': [(0, 0, {
+                    'project_id': self.project.id,
+                    'employee_id': self.emp_perm.id,
+                    'shift_start': datetime.combine(bad_date, time(9, 0)),
+                    'shift_end': datetime.combine(bad_date, time(8, 0)),
+                })],
+            })
+
+        # Constraint: only shift_start without shift_end raises ValidationError
+        with self.assertRaises(ValidationError):
+            self.env['contractor.site.schedule'].with_user(self.user_hr).create({
+                'schedule_date': bad_date,
+                'line_ids': [(0, 0, {
+                    'project_id': self.project.id,
+                    'employee_id': self.emp_perm.id,
+                    'shift_start': datetime.combine(bad_date, time(9, 0)),
+                })],
+            })
+
+        # Constraint: only shift_end without shift_start raises ValidationError
+        with self.assertRaises(ValidationError):
+            self.env['contractor.site.schedule'].with_user(self.user_hr).create({
+                'schedule_date': bad_date,
+                'line_ids': [(0, 0, {
+                    'project_id': self.project.id,
+                    'employee_id': self.emp_perm.id,
+                    'shift_end': datetime.combine(bad_date, time(17, 0)),
+                })],
+            })
+
+        # Render PDF report (with no TZ set so UTC times are deterministic, matching format helpers)
+        report = self.env.ref('contractor_site_ops.action_report_site_staff_schedule')
+        pdf_bytes, fmt = report.with_user(self.user_hr).with_context(
+            force_report_rendering=True,
+            tz=False,
+        )._render_qweb_pdf(report.id, [sched.id])
+        self.assertEqual(fmt, 'pdf')
+        self.assertTrue(pdf_bytes.startswith(b'%PDF'))
+        reader = pypdf.PdfReader(io.BytesIO(pdf_bytes))
+        extracted = '\n'.join(page.extract_text() or '' for page in reader.pages)
+        self.assertIn('06:30 AM - 03:00 PM', extracted)
+        self.assertIn('8h 30m', extracted)
+        self.assertIn('8h', extracted)
+        self.assertIn('Bus Pickup: 05:30 AM', extracted)
+        self.assertIn('Bus Pickup: 09:00 PM', extracted)
+        self.assertIn(start_2.strftime('%d %b %I:%M %p'), extracted)
+        self.assertIn(end_2.strftime('%d %b %I:%M %p'), extracted)
+
+        # Copy previous schedule shifts datetimes by date offset and preserves computed duration
+        copy_date = sched_date + timedelta(days=3)
+        offset = timedelta(days=3)
+        sched_copy = self.env['contractor.site.schedule'].with_user(self.user_hr).create({
+            'schedule_date': copy_date,
+        })
+        sched_copy.with_user(self.user_hr).action_copy_previous_schedule()
+        copy_line_1 = sched_copy.line_ids.filtered(lambda l: l.employee_id == self.emp_perm)
+        copy_line_2 = sched_copy.line_ids.filtered(lambda l: l.employee_id == self.emp_temp)
+        self.assertEqual(copy_line_1.shift_start, start_1 + offset)
+        self.assertEqual(copy_line_1.shift_end, end_1 + offset)
+        self.assertEqual(copy_line_1.pickup_time, pickup_1 + offset)
+        self.assertAlmostEqual(copy_line_1.planned_shift_hours, 8.5, places=2)
+        self.assertEqual(copy_line_2.shift_start, start_2 + offset)
+        self.assertEqual(copy_line_2.shift_end, end_2 + offset)
+        self.assertEqual(copy_line_2.pickup_time, pickup_2 + offset)
+        self.assertAlmostEqual(copy_line_2.planned_shift_hours, 8.0, places=2)
+
+        # Confirm schedule transfers computed planned_shift_hours to generated attendance sheet
+        sched.with_user(self.user_hr).action_confirm_schedule()
+        att = sched.attendance_id
+        self.assertTrue(att)
+        att_line_1 = att.line_ids.filtered(lambda l: l.employee_id == self.emp_perm)
+        att_line_2 = att.line_ids.filtered(lambda l: l.employee_id == self.emp_temp)
+        self.assertAlmostEqual(att_line_1.scheduled_hours, 8.5, places=2)
+        self.assertAlmostEqual(att_line_1.regular_hours, 8.5, places=2)
+        self.assertAlmostEqual(att_line_2.scheduled_hours, 8.0, places=2)
+        self.assertAlmostEqual(att_line_2.regular_hours, 8.0, places=2)

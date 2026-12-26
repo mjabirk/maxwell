@@ -197,6 +197,40 @@ class ContractorSiteSchedule(models.Model):
             return f"{m}m"
         return "0h"
 
+    def _to_local_dt(self, dt):
+        self.ensure_one()
+        if not dt:
+            return False
+        tz_name = (
+            self.env.context.get('tz')
+            or self.env.user.tz
+            or (self.company_id.partner_id.tz if self.company_id and self.company_id.partner_id else False)
+        )
+        if tz_name:
+            return fields.Datetime.context_timestamp(self.with_context(tz=tz_name), dt)
+        return dt
+
+    def format_shift_time_range(self, line):
+        self.ensure_one()
+        if not (line.shift_start and line.shift_end):
+            return ""
+        start_local = self._to_local_dt(line.shift_start)
+        end_local = self._to_local_dt(line.shift_end)
+        if start_local.date() == end_local.date():
+            if self.schedule_date and start_local.date() != self.schedule_date:
+                return f"{start_local.strftime('%d %b, %I:%M %p')} - {end_local.strftime('%I:%M %p')}"
+            return f"{start_local.strftime('%I:%M %p')} - {end_local.strftime('%I:%M %p')}"
+        return f"{start_local.strftime('%d %b %I:%M %p')} - {end_local.strftime('%d %b %I:%M %p')}"
+
+    def format_pickup_time(self, line):
+        self.ensure_one()
+        if not line.pickup_time:
+            return ""
+        pickup_local = self._to_local_dt(line.pickup_time)
+        if self.schedule_date and pickup_local.date() != self.schedule_date:
+            return pickup_local.strftime('%d %b, %I:%M %p')
+        return pickup_local.strftime('%I:%M %p')
+
     def action_print_schedule_pdf(self):
         self.ensure_one()
         return self.env.ref('contractor_site_ops.action_report_site_staff_schedule').report_action(self)
@@ -346,17 +380,29 @@ class ContractorSiteSchedule(models.Model):
             }
 
         existing_emp_ids = set(self.line_ids.mapped('employee_id').ids)
+        day_delta = (
+            timedelta(days=(self.schedule_date - prev_schedule.schedule_date).days)
+            if (self.schedule_date and prev_schedule.schedule_date)
+            else timedelta(0)
+        )
         new_lines = []
         for sline in prev_schedule.line_ids:
             if sline.employee_id.id not in existing_emp_ids and sline.employee_id.active:
                 eng = sline.site_engineer_id or sline.project_id.site_engineer_id
-                new_lines.append((0, 0, {
+                vals = {
                     'project_id': sline.project_id.id,
                     'site_engineer_id': eng.id if eng else False,
                     'employee_id': sline.employee_id.id,
-                    'planned_shift_hours': sline.planned_shift_hours or 8.0,
                     'notes': sline.notes or '',
-                }))
+                }
+                if sline.shift_start and sline.shift_end:
+                    vals['shift_start'] = sline.shift_start + day_delta
+                    vals['shift_end'] = sline.shift_end + day_delta
+                else:
+                    vals['planned_shift_hours'] = sline.planned_shift_hours or 8.0
+                if sline.pickup_time:
+                    vals['pickup_time'] = sline.pickup_time + day_delta
+                new_lines.append((0, 0, vals))
 
         if new_lines:
             self.write({'line_ids': new_lines})
@@ -446,14 +492,60 @@ class ContractorSiteScheduleLine(models.Model):
         store=True,
         readonly=True,
     )
+    pickup_time = fields.Datetime(
+        string='Pickup Time',
+        help='Scheduled bus pickup time to inform workers.',
+    )
+    shift_start = fields.Datetime(
+        string='Shift Start',
+        help='Scheduled shift start date and time.',
+    )
+    shift_end = fields.Datetime(
+        string='Shift End',
+        help='Scheduled shift end date and time (must be later than Shift Start).',
+    )
     planned_shift_hours = fields.Float(
         string='Planned Shift Hours',
+        compute='_compute_planned_shift_hours',
+        store=True,
+        precompute=True,
+        readonly=False,
         required=True,
-        default=8.0,
     )
     notes = fields.Char(
         string='Assigned Zone / Task',
     )
+
+    @api.depends('shift_start', 'shift_end')
+    def _compute_planned_shift_hours(self):
+        for line in self:
+            if line.shift_start and line.shift_end:
+                if line.shift_end > line.shift_start:
+                    delta = line.shift_end - line.shift_start
+                    line.planned_shift_hours = round(delta.total_seconds() / 3600.0, 2)
+                else:
+                    line.planned_shift_hours = 0.0
+            elif not line.planned_shift_hours:
+                line.planned_shift_hours = 8.0
+
+    @api.onchange('shift_start', 'shift_end')
+    def _onchange_shift_times(self):
+        if self.shift_start and self.shift_end and self.shift_end <= self.shift_start:
+            self.shift_end = False
+            return {
+                'warning': {
+                    'title': _('Invalid Shift End Time'),
+                    'message': _('Shift End must be a future date and time later than Shift Start.'),
+                }
+            }
+
+    @api.constrains('shift_start', 'shift_end')
+    def _check_shift_times(self):
+        for line in self:
+            if bool(line.shift_start) != bool(line.shift_end):
+                raise ValidationError(_("Please specify both Shift Start and Shift End on the schedule line."))
+            if line.shift_start and line.shift_end and line.shift_end <= line.shift_start:
+                raise ValidationError(_("Shift End must be a future date and time later than Shift Start."))
 
     def _auto_init(self):
         res = super()._auto_init()

@@ -23,6 +23,11 @@
         'views/daily_cost_posting_views.xml',
         'views/contractor_site_ops_menus.xml',
     ],
+    'assets': {
+        'web.assets_backend': [
+            'contractor_site_ops/static/src/views/fields/*',
+        ],
+    },
     'installable': True,
     'application': True,
     'auto_install': False,
