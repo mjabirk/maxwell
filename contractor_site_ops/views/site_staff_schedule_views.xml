@@ -73,6 +73,7 @@
                     <group>
                         <group string="Deployment Date">
                             <field name="schedule_date" readonly="state != 'draft'"/>
+                            <field name="break_time" widget="float_time" options="{'unit': 'minutes'}" readonly="state != 'draft'"/>
                             <field name="company_id" groups="base.group_multi_company" readonly="state != 'draft'"/>
                             <field name="is_entry_locked" invisible="1"/>
                             <field name="late_amendment_approved" invisible="1"/>
@@ -119,6 +120,7 @@
             <list string="Site Staff Schedules" default_order="schedule_date desc">
                 <field name="name"/>
                 <field name="schedule_date"/>
+                <field name="break_time" widget="float_time" options="{'unit': 'minutes'}" optional="show"/>
                 <field name="project_ids" widget="many2many_tags"/>
                 <field name="site_engineer_ids" widget="many2many_tags" optional="show"/>
                 <field name="total_workers"/>

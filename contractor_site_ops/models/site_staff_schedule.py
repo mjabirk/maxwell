@@ -40,6 +40,12 @@ class ContractorSiteSchedule(models.Model):
         index=True,
         help='Target operational date for scheduled workforce on site (typically next working day).',
     )
+    break_time = fields.Float(
+        string='Break Time',
+        default=60.0,
+        tracking=True,
+        help="Break duration (in minutes) deducted from each operative's shift duration. Default is 60 minutes (1 hour).",
+    )
     state = fields.Selection([
         ('draft', 'Draft Schedule'),
         ('confirmed', 'Confirmed & Attendance Generated'),
@@ -90,6 +96,17 @@ class ContractorSiteSchedule(models.Model):
         string='Attendance Sheets',
         compute='_compute_attendance_count',
     )
+
+    _check_break_time_non_negative = models.Constraint(
+        'CHECK(break_time >= 0)',
+        'Break Time cannot be negative.',
+    )
+
+    @api.constrains('break_time')
+    def _check_break_time_constraint(self):
+        for sch in self:
+            if (sch.break_time or 0.0) < 0:
+                raise ValidationError(_("Break Time cannot be negative."))
 
     def _auto_init(self):
         res = super()._auto_init()
@@ -196,6 +213,18 @@ class ContractorSiteSchedule(models.Model):
         if m:
             return f"{m}m"
         return "0h"
+
+    @api.model
+    def format_break_time(self, minutes):
+        total_mins = int(round(minutes or 0.0))
+        if total_mins <= 0:
+            return "0m"
+        h, m = divmod(total_mins, 60)
+        if h and m:
+            return f"{h}h {m:02d}m"
+        if h:
+            return f"{h}h ({total_mins}m)"
+        return f"{m}m"
 
     def _to_local_dt(self, dt):
         self.ensure_one()
@@ -494,7 +523,7 @@ class ContractorSiteScheduleLine(models.Model):
     )
     pickup_time = fields.Datetime(
         string='Pickup Time',
-        help='Scheduled bus pickup time to inform workers.',
+        help='Scheduled pickup time to inform workers.',
     )
     shift_start = fields.Datetime(
         string='Shift Start',
@@ -516,13 +545,14 @@ class ContractorSiteScheduleLine(models.Model):
         string='Assigned Zone / Task',
     )
 
-    @api.depends('shift_start', 'shift_end')
+    @api.depends('shift_start', 'shift_end', 'schedule_id.break_time')
     def _compute_planned_shift_hours(self):
         for line in self:
             if line.shift_start and line.shift_end:
                 if line.shift_end > line.shift_start:
-                    delta = line.shift_end - line.shift_start
-                    line.planned_shift_hours = round(delta.total_seconds() / 3600.0, 2)
+                    delta_hours = (line.shift_end - line.shift_start).total_seconds() / 3600.0
+                    break_hours = (line.schedule_id.break_time or 0.0) / 60.0
+                    line.planned_shift_hours = round(max(0.0, delta_hours - break_hours), 2)
                 else:
                     line.planned_shift_hours = 0.0
             elif not line.planned_shift_hours:
