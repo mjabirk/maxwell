@@ -492,6 +492,7 @@ class PurchaseOrderLine(models.Model):
         'product_uom',
         'price_unit',
         'discount',
+        'discount_amount',
         'tax_ids',
         'taxes_id',
         'cost_head',

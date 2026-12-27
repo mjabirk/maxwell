@@ -16,6 +16,7 @@ to match the official Maxwell Trading and Contracting WLL layout.
     'depends': ['web', 'sale', 'purchase', 'account'],
     'data': [
         'views/sale_order_views.xml',
+        'views/discount_amount_views.xml',
         'report/paperformat.xml',
         'report/maxwell_report_templates.xml',
     ],

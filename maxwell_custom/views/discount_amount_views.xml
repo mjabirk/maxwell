@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Sales Order: add Disc. Amt alongside Disc.% in line list and line popup form -->
+    <record id="view_order_form_discount_amount" model="ir.ui.view">
+        <field name="name">sale.order.form.discount.amount</field>
+        <field name="model">sale.order</field>
+        <field name="inherit_id" ref="sale.view_order_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='order_line']/list/field[@name='discount']" position="after">
+                <field name="discount_amount"
+                       string="Disc. Amt"
+                       widget="monetary"
+                       options="{'currency_field': 'currency_id'}"
+                       groups="sale.group_discount_per_so_line"
+                       readonly="qty_invoiced &gt; 0 or is_downpayment"
+                       optional="show"/>
+            </xpath>
+            <xpath expr="//field[@name='order_line']/form//div[@name='discount']" position="after">
+                <field name="discount_amount"
+                       string="Discount Amount"
+                       widget="monetary"
+                       options="{'currency_field': 'currency_id'}"
+                       readonly="qty_invoiced &gt; 0 or is_downpayment"/>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- Purchase Order: add Disc. Amt alongside Disc.% in line list and line popup form -->
+    <record id="purchase_order_form_discount_amount" model="ir.ui.view">
+        <field name="name">purchase.order.form.discount.amount</field>
+        <field name="model">purchase.order</field>
+        <field name="inherit_id" ref="purchase.purchase_order_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='order_line']/list/field[@name='discount']" position="after">
+                <field name="discount_amount"
+                       string="Disc. Amt"
+                       widget="monetary"
+                       options="{'currency_field': 'currency_id'}"
+                       readonly="qty_invoiced != 0"
+                       optional="show"/>
+            </xpath>
+            <xpath expr="//field[@name='order_line']/form//field[@name='discount']" position="after">
+                <field name="discount_amount"
+                       string="Discount Amount"
+                       widget="monetary"
+                       options="{'currency_field': 'currency_id'}"
+                       readonly="qty_invoiced != 0"/>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- Customer Invoice / Vendor Bill: add Disc. Amt alongside Disc.% in line list -->
+    <record id="view_move_form_discount_amount" model="ir.ui.view">
+        <field name="name">account.move.form.discount.amount</field>
+        <field name="model">account.move</field>
+        <field name="inherit_id" ref="account.view_move_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='invoice_line_ids']/list/field[@name='discount']" position="after">
+                <field name="discount_amount"
+                       string="Disc. Amt"
+                       widget="monetary"
+                       options="{'currency_field': 'currency_id'}"
+                       optional="show"/>
+            </xpath>
+        </field>
+    </record>
+</odoo>

@@ -16,6 +16,7 @@ class SaleOrderLine(models.Model):
         'product_uom',
         'price_unit',
         'discount',
+        'discount_amount',
         'tax_ids',
         'tax_id',
     }
