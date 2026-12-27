@@ -193,19 +193,13 @@
                                 <td style="border-top: 0 none !important; border-bottom: 0 none !important; border-left: 1px solid #000000 !important; border-right: 1px solid #000000 !important; padding: 2px 6px; text-align: right; vertical-align: top;">
                                     <span t-out="line.price_unit" t-options='{"widget": "float", "precision": 2}'/>
                                 </td>
-                                <td t-if="show_discount" style="border-top: 0 none !important; border-bottom: 0 none !important; border-left: 1px solid #000000 !important; border-right: 1px solid #000000 !important; padding: 2px 4px; text-align: center; vertical-align: top;">
+                                <td t-if="show_discount" style="border-top: 0 none !important; border-bottom: 0 none !important; border-left: 1px solid #000000 !important; border-right: 1px solid #000000 !important; padding: 2px 6px; text-align: right; vertical-align: top;">
+                                    <t t-set="u_price" t-value="float(line.price_unit or 0.0)"/>
+                                    <t t-set="qty_val" t-value="float((line.product_uom_qty if doc_type == 'sale' else line.quantity) or 0.0)"/>
                                     <t t-set="disc_pct" t-value="float(line.discount or 0.0)"/>
                                     <t t-set="disc_amt" t-value="float(line.discount_amount or 0.0) if 'discount_amount' in line._fields else 0.0"/>
-                                    <t t-if="round(disc_pct, 4) != 0.0 and round(disc_amt, 2) != 0.0">
-                                        <span t-out="f'{disc_pct:.2f}% + {disc_amt:,.2f}'"/>
-                                    </t>
-                                    <t t-elif="round(disc_pct, 4) != 0.0">
-                                        <span t-out="f'{disc_pct:.2f}%'"/>
-                                    </t>
-                                    <t t-elif="round(disc_amt, 2) != 0.0">
-                                        <span t-out="f'{disc_amt:,.2f}'"/>
-                                    </t>
-                                    <t t-else="">-</t>
+                                    <t t-set="disc_unit" t-value="round(max(0.0, u_price * (disc_pct / 100.0) + (disc_amt / qty_val if qty_val else 0.0)), 2)"/>
+                                    <span t-out="f'{disc_unit:,.2f}' if disc_unit else '-'"/>
                                 </td>
                                 <td style="border-top: 0 none !important; border-bottom: 0 none !important; border-left: 1px solid #000000 !important; border-right: 1px solid #000000 !important; padding: 2px 6px; text-align: right; vertical-align: top;">
                                     <span t-out="line.price_subtotal" t-options='{"widget": "float", "precision": 2}'/>
