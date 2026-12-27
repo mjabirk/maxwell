@@ -464,27 +464,55 @@ class ContractorSiteSchedule(models.Model):
             },
         }
 
+    def _delete_draft_attendances(self):
+        """Delete linked draft attendance sheets and keep non-draft sheets intact."""
+        self.ensure_one()
+        linked = self.attendance_ids | self.attendance_id
+        draft_sheets = linked.filtered(lambda a: a.state == 'draft')
+        remaining = linked - draft_sheets
+        deleted_names = draft_sheets.mapped('name')
+        new_att_id = remaining[:1].id if remaining else False
+        if self.attendance_id.id != new_att_id:
+            self.with_context(bypass_state_lock=True).write({'attendance_id': new_att_id})
+        if draft_sheets:
+            draft_sheets.sudo().unlink()
+        return deleted_names
+
     def action_cancel(self):
         self.ensure_one()
         self._ensure_state(('draft', 'confirmed'), _("cancel schedule"))
+        deleted_names = self._delete_draft_attendances()
         self.with_context(bypass_state_lock=True).write({'state': 'cancelled'})
+        if deleted_names:
+            msg = Markup(_("<strong>Schedule Cancelled:</strong> Cancelled by %s. Deleted draft attendance sheet(s): %s.")) % (
+                self.env.user.name, ', '.join(deleted_names)
+            )
+        else:
+            msg = Markup(_("<strong>Schedule Cancelled:</strong> Cancelled by %s.")) % self.env.user.name
+        self.message_post(body=msg, message_type='notification', subtype_xmlid='mail.mt_note')
+        return True
 
     def action_reset_to_draft(self):
-        """Resets a cancelled deployment schedule back to Draft for revision."""
+        """Resets a confirmed or cancelled deployment schedule back to Draft, deleting draft attendance sheets."""
         self.ensure_one()
-        self._ensure_state('cancelled', _("reset schedule to draft"))
+        self._ensure_state(('confirmed', 'cancelled'), _("set schedule to draft"))
         if not (
             self.env.su
             or self.env.user.has_group('contractor_core.group_contractor_site_engineer')
             or self.env.user.has_group('contractor_core.group_contractor_hr_officer')
+            or self.env.user.has_group('contractor_core.group_contractor_project_manager')
+            or self.env.user.has_group('contractor_core.group_contractor_manager')
         ):
-            raise AccessError(_("Access Denied: Only Site Engineers, HR Officers, or Project Managers can revise cancelled schedules."))
+            raise AccessError(_("Access Denied: Only Site Engineers, HR Officers, Project Managers, or Managers can set schedules back to draft."))
+        deleted_names = self._delete_draft_attendances()
         self.with_context(bypass_state_lock=True).write({'state': 'draft'})
-        self.message_post(
-            body=Markup(_("<strong>Schedule Reopened to Draft:</strong> Reset by %s for revision.")) % self.env.user.name,
-            message_type='notification',
-            subtype_xmlid='mail.mt_note',
-        )
+        if deleted_names:
+            msg = Markup(_("<strong>Schedule Set to Draft:</strong> Reset by %s for revision. Deleted draft attendance sheet(s): %s.")) % (
+                self.env.user.name, ', '.join(deleted_names)
+            )
+        else:
+            msg = Markup(_("<strong>Schedule Set to Draft:</strong> Reset by %s for revision.")) % self.env.user.name
+        self.message_post(body=msg, message_type='notification', subtype_xmlid='mail.mt_note')
         return True
 
 

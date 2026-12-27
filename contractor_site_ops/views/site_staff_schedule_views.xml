@@ -41,13 +41,15 @@
                     <button name="action_cancel"
                             string="Cancel"
                             type="object"
-                            invisible="state != 'draft'"/>
+                            invisible="state == 'cancelled'"
+                            confirm="Cancel this schedule? Any linked draft attendance sheets will be deleted."/>
                     <button name="action_reset_to_draft"
-                            string="Reset to Draft"
+                            string="Set to Draft"
                             type="object"
                             class="btn-warning"
-                            invisible="state != 'cancelled'"
-                            groups="contractor_core.group_contractor_site_engineer,contractor_core.group_contractor_hr_officer,contractor_core.group_contractor_project_manager"/>
+                            invisible="state == 'draft'"
+                            confirm="Set this schedule back to Draft? Any linked draft attendance sheets will be deleted."
+                            groups="contractor_core.group_contractor_site_engineer,contractor_core.group_contractor_hr_officer,contractor_core.group_contractor_project_manager,contractor_core.group_contractor_manager"/>
                     <field name="state" widget="statusbar" statusbar_visible="draft,confirmed"/>
                 </header>
                 <sheet>
