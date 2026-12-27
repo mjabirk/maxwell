@@ -15,6 +15,7 @@
         'security/ir.access.csv',
         'data/ir_sequence.xml',
         'report/site_staff_schedule_report.xml',
+        'wizard/site_staff_schedule_quick_update_views.xml',
         'views/site_staff_schedule_views.xml',
         'views/daily_progress_report_views.xml',
         'views/site_attendance_views.xml',

@@ -264,6 +264,22 @@ class ContractorSiteSchedule(models.Model):
         self.ensure_one()
         return self.env.ref('contractor_site_ops.action_report_site_staff_schedule').report_action(self)
 
+    def action_open_quick_update(self):
+        self.ensure_one()
+        self._ensure_state('draft', _("quick update schedule timings"))
+        if not self.line_ids:
+            raise UserError(_("Please add at least one operative line before using Quick Update."))
+        return {
+            'name': _('Quick Update Schedule Timings'),
+            'type': 'ir.actions.act_window',
+            'res_model': 'contractor.site.schedule.quick.update',
+            'view_mode': 'form',
+            'target': 'new',
+            'context': {
+                'default_schedule_id': self.id,
+            },
+        }
+
     def action_view_attendances(self):
         self.ensure_one()
         if len(self.attendance_ids) == 1:
