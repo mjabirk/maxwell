@@ -632,17 +632,16 @@
                 </tbody>
             </table>
 
-            <!-- 9-Column Line Items & Totals Table (top border 0 so borders stay 1px flush) -->
+            <!-- 8-Column Line Items & Totals Table (top border 0 so borders stay 1px flush) -->
             <table class="o_ignore_layout_styling maxwell-po-table" style="width: 100%; border-collapse: collapse; margin: 0; font-size: 10.5px;">
                 <colgroup>
                     <col style="width: 5%;"/>
-                    <col style="width: 35%;"/>
+                    <col style="width: 41%;"/>
                     <col style="width: 7%;"/>
                     <col style="width: 6%;"/>
                     <col style="width: 10%;"/>
-                    <col style="width: 8%;"/>
-                    <col style="width: 9%;"/>
-                    <col style="width: 9%;"/>
+                    <col style="width: 10%;"/>
+                    <col style="width: 10%;"/>
                     <col style="width: 11%;"/>
                 </colgroup>
                 <thead>
@@ -652,8 +651,7 @@
                         <th style="border-top: 0 none !important; padding: 4px 2px; text-align: center; vertical-align: middle;">Unit</th>
                         <th style="border-top: 0 none !important; padding: 4px 2px; text-align: center; vertical-align: middle;">Qty</th>
                         <th style="border-top: 0 none !important; padding: 4px 3px; text-align: center; vertical-align: middle;">Unit Price</th>
-                        <th style="border-top: 0 none !important; padding: 4px 2px; text-align: center; vertical-align: middle;">Discount<br/>%</th>
-                        <th style="border-top: 0 none !important; padding: 4px 2px; text-align: center; vertical-align: middle;">Discount<br/>Price</th>
+                        <th style="border-top: 0 none !important; padding: 4px 2px; text-align: center; vertical-align: middle;">Discount</th>
                         <th style="border-top: 0 none !important; padding: 4px 3px; text-align: center; vertical-align: middle;">Net Price</th>
                         <th style="border-top: 0 none !important; padding: 4px 3px; text-align: center; vertical-align: middle;">Total Price</th>
                     </tr>
@@ -666,7 +664,6 @@
                         <t t-if="line.display_type in (False, 'product')">
                             <t t-set="sl_no" t-value="sl_no + 1"/>
                             <t t-set="u_price" t-value="float(line.price_unit or 0.0)"/>
-                            <t t-set="disc_pct" t-value="float(line.discount or 0.0)"/>
                             <t t-set="qty_val" t-value="float(line.product_qty or 0.0)"/>
                             <t t-set="line_disc_total" t-value="round(max(0.0, round(qty_val * u_price, 2) - float(line.price_subtotal or 0.0)), 2)"/>
                             <t t-set="disc_unit" t-value="round(line_disc_total / qty_val, 2) if qty_val else 0.0"/>
@@ -687,9 +684,6 @@
                                 <td style="padding: 4px 4px; text-align: right; vertical-align: top;">
                                     <span t-out="f'{u_price:,.2f}'"/>
                                 </td>
-                                <td style="padding: 4px 3px; text-align: center; vertical-align: top;">
-                                    <span t-out="f'{disc_pct:.2f}%' if disc_pct else '-'"/>
-                                </td>
                                 <td style="padding: 4px 4px; text-align: right; vertical-align: top;">
                                     <span t-out="f'{disc_unit:,.2f}' if disc_unit else '-'"/>
                                 </td>
@@ -704,7 +698,7 @@
                         <t t-else="">
                             <tr style="height: 24px;">
                                 <td style="padding: 4px 2px;">&#160;</td>
-                                <td colspan="8" style="padding: 4px 5px; text-align: left; font-weight: bold;">
+                                <td colspan="7" style="padding: 4px 5px; text-align: left; font-weight: bold;">
                                     <span t-field="line.name"/>
                                 </td>
                             </tr>
@@ -723,14 +717,13 @@
                                 <td>&#160;</td>
                                 <td>&#160;</td>
                                 <td>&#160;</td>
-                                <td>&#160;</td>
                             </tr>
                         </t>
                     </t>
 
                     <!-- Summary Totals Rows -->
                     <tr style="height: 22px;">
-                        <td colspan="6" style="padding: 3px 6px; text-align: right;">
+                        <td colspan="5" style="padding: 3px 6px; text-align: right;">
                             Sub Total <span t-out="currency_name"/>
                         </td>
                         <td colspan="2" style="padding: 3px 4px;">&#160;</td>
@@ -739,7 +732,7 @@
                         </td>
                     </tr>
                     <tr style="height: 22px;">
-                        <td colspan="6" style="padding: 3px 6px; text-align: right;">
+                        <td colspan="5" style="padding: 3px 6px; text-align: right;">
                             Less: Discount Provided <span t-out="currency_name"/>
                         </td>
                         <td colspan="2" style="padding: 3px 4px;">&#160;</td>
@@ -748,7 +741,7 @@
                         </td>
                     </tr>
                     <tr t-if="o.amount_tax" style="height: 22px;">
-                        <td colspan="6" style="padding: 3px 6px; text-align: right;">
+                        <td colspan="5" style="padding: 3px 6px; text-align: right;">
                             Tax / VAT <span t-out="currency_name"/>
                         </td>
                         <td colspan="2" style="padding: 3px 4px;">&#160;</td>
@@ -757,7 +750,7 @@
                         </td>
                     </tr>
                     <tr style="height: 22px; font-weight: bold;">
-                        <td colspan="6" style="padding: 3px 6px; text-align: right;">
+                        <td colspan="5" style="padding: 3px 6px; text-align: right;">
                             Total Amount <span t-out="currency_name"/>
                         </td>
                         <td colspan="2" style="padding: 3px 4px;">&#160;</td>
