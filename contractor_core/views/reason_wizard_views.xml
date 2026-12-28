@@ -4,10 +4,10 @@
         <field name="name">contractor.reason.wizard.form</field>
         <field name="model">contractor.reason.wizard</field>
         <field name="arch" type="xml">
-            <form string="Document Governance Action">
+            <form string="Confirm Action">
                 <sheet>
                     <div class="alert alert-warning mb-3" role="alert">
-                        <strong>Mandatory Platform Governance Notice:</strong>
+                        <strong>Reason Required:</strong>
                         A documented business reason is required before confirming this action. This justification will be logged permanently in the document audit trail.
                     </div>
                     <group>

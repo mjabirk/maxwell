@@ -151,10 +151,9 @@ class ContractorSiteLockMixin(models.AbstractModel):
                     elapsed = (now - work_day_end_utc).total_seconds() / 3600.0
                     if elapsed > lock_hours and not self.env.su:
                         raise UserError(_(
-                            "48-Hour Site Entry Lock Enforced:\n\n"
-                            "Creating a site record for retroactive date '%s' is prohibited because more than "
-                            "%d hours have passed since the work date ended (%s).\n\n"
-                            "Late entries require Project Manager authorization."
+                            "Site entry window closed: creating a record for '%s' is blocked because more than "
+                            "%d hours have passed since the work day ended (%s).\n\n"
+                            "Request Project Manager authorization for a late entry."
                         ) % (target_date, lock_hours, local_end.strftime('%Y-%m-%d %H:%M')))
         return super().create(vals_list)
 
@@ -182,10 +181,8 @@ class ContractorSiteLockMixin(models.AbstractModel):
                     company = getattr(rec, 'company_id', None) or self.env.company
                     lock_hours = company.site_entry_lock_hours or 48
                     raise UserError(_(
-                        "48-Hour Site Entry Lock Enforced:\n\n"
-                        "This operational site record for date '%s' is locked.\n"
-                        "More than %d hours have elapsed since the operational cutoff.\n\n"
-                        "Edits are strictly blocked unless a Late Amendment is authorized by the Project Manager with documented justification."
+                        "Record for '%s' is locked because more than %d hours have passed since the work-day cutoff.\n\n"
+                        "Request Project Manager Late Amendment authorization with a documented justification before editing."
                     ) % (rec._get_lock_date(), lock_hours))
 
         return super().write(vals)

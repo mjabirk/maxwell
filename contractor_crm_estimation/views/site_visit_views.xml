@@ -57,9 +57,9 @@
                                        readonly="state != 'draft'"/>
                             </group>
                         </page>
-                        <page string="Mandatory Site Uploads (Gate)" name="page_uploads">
+                        <page string="Required Site Uploads" name="page_uploads">
                             <div class="alert alert-info py-2" role="alert">
-                                <strong>Platform Upload Gate Requirement:</strong>
+                                <strong>Required Attachments:</strong>
                                 Both site photographs and CAD/sketches are mandatory before completing the inspection to unlock cost estimation.
                             </div>
                             <group>

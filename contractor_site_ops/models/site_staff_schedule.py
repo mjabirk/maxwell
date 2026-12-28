@@ -707,9 +707,8 @@ class ContractorSiteScheduleLine(models.Model):
                 job_name = line.job_title_id.name or _('Operative')
                 if conflict.project_id.id != line.project_id.id:
                     raise ValidationError(_(
-                        "Site Staff Double-Booking Hard-Stop:\n\n"
-                        "Operative '%s' (%s) is already scheduled on Project '%s' for deployment date '%s'.\n\n"
-                        "An employee cannot be scheduled across multiple project sites on the same working day."
+                        "Double-booking conflict: '%s' (%s) is already scheduled on Project '%s' for %s.\n\n"
+                        "Remove or reassign the conflicting shift so the operative is scheduled on only one project site per day."
                     ) % (line.employee_id.name, job_name, conflict.project_id.name, line.schedule_date))
                 raise ValidationError(_(
                     "Duplicate Schedule Entry:\n\n"

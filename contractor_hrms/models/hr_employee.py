@@ -274,9 +274,8 @@ class HrEmployee(models.Model):
             for emp in self:
                 if emp.assigned_tool_count > 0:
                     raise UserError(_(
-                        "Tool Custody Clearance Hard-Stop:\n\n"
-                        "Cannot archive employee '%s' while %d tool(s) remain assigned in custody.\n"
-                        "Return all tools or process a Manager-approved exit settlement override first."
+                        "Cannot archive employee '%s' while %d tool(s) remain assigned in custody.\n\n"
+                        "Return all assigned tools to stores, or process a Manager-approved exit settlement override first."
                     ) % (emp.name, emp.assigned_tool_count))
 
         if ('workforce_category' in vals or 'worker_category' in vals) and not self.env.su and not self.env.context.get('allow_reclassification'):

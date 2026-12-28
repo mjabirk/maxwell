@@ -968,16 +968,16 @@ class ContractorTempWageSettlement(models.Model):
             )
             if already_settled:
                 raise UserError(_(
-                    "Duplicate Settlement Hard-Stop: One or more site attendance shifts were already settled in '%s'."
+                    "Duplicate temporary worker settlement: one or more attendance shifts were already settled in '%s'.\n\n"
+                    "Remove the already-settled shifts from this batch before releasing."
                 ) % already_settled[0].temp_settlement_id.name)
 
         # Check tool clearance for released workers BEFORE creating/posting any JE
         for line in self.line_ids:
             if line.is_released_worker and line.employee_id.assigned_tool_count > 0:
                 raise UserError(_(
-                    "Tool Custody Clearance Hard-Stop:\n\n"
-                    "Cannot release temporary worker '%s' because %d tool(s) remain assigned in field custody.\n"
-                    "All tools must be returned or assessed for deduction before worker release."
+                    "Cannot release temporary worker '%s' while %d tool(s) remain in custody.\n\n"
+                    "Return all assigned tools to stores or record a tool deduction before releasing the worker."
                 ) % (line.employee_id.name, line.employee_id.assigned_tool_count))
 
         # Clear DCP accruals first to eliminate P&L double-entry; book only unaccrued variance to expense
@@ -1640,16 +1640,14 @@ class AccountMoveAgencyReconciliation(models.Model):
                 if recons:
                     rec = recons[0]
                     raise UserError(_(
-                        "Manpower Agency Invoice Hard-Stop:\n\n"
-                        "Vendor Bill '%s' cannot be posted or released for payment.\n\n"
-                        "An unresolved discrepancy exists in Manpower Agency Reconciliation '%s'.\n"
+                        "Vendor Bill '%s' cannot be posted due to an unresolved discrepancy in Manpower Agency Reconciliation '%s'.\n\n"
                         "ERP Site Hours: %.2f hrs (Provisional Cost: %s %.2f)\n"
                         "Agency Invoiced: %.2f hrs (Amount: %s %.2f)\n\n"
-                        "Posting is blocked until the discrepancy is formally resolved with documented credit notes."
+                        "Resolve the reconciliation variance and record any required credit notes before posting."
                     ) % (
                         move.name or 'Draft Bill', rec.name,
-                        rec.erp_total_hours, move.currency_id.symbol or '', rec.erp_total_provisional_cost,
-                        rec.agency_invoiced_hours, move.currency_id.symbol or '', rec.agency_invoiced_amount
+                        rec.erp_total_hours, move.currency_id.symbol or move.currency_id.name or 'QAR', rec.erp_total_provisional_cost,
+                        rec.agency_invoiced_hours, move.currency_id.symbol or move.currency_id.name or 'QAR', rec.agency_invoiced_amount
                     ))
         return super().action_post()
 

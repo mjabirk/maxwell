@@ -251,7 +251,10 @@ class ContractorComparativeStatement(models.Model):
 
         selected_lines = self.line_ids.filtered(lambda l: l.is_selected)
         if not selected_lines:
-            raise UserError(_("Governance Hard-Stop:\nYou must select at least one vendor line for award ('Award / Selected Vendor')."))
+            raise UserError(_(
+                "No vendor line is selected for award.\n\n"
+                "Mark at least one line as 'Award / Selected Vendor' before submitting."
+            ))
         if any(not l.vendor_id or (l.quoted_price or 0.0) <= 0.0 for l in selected_lines):
             raise UserError(_("Every awarded vendor line must have a Vendor and a positive Quoted Unit Price."))
 
@@ -263,26 +266,25 @@ class ContractorComparativeStatement(models.Model):
             if self.is_sole_source:
                 if not self.sole_source_reason or len(self.sole_source_reason.strip()) < 15:
                     raise UserError(_(
-                        "Sole-Source Exemption Gate:\n\n"
-                        "A detailed Sole-Source Technical Justification (minimum 15 characters) is mandatory."
+                        "Sole-source technical justification is missing or too short (minimum 15 characters required).\n\n"
+                        "Enter the technical reason in 'Sole-Source Technical Justification' before submitting."
                     ))
                 if not self.sole_source_attachment_ids:
                     raise UserError(_(
-                        "Sole-Source Exemption Gate:\n\n"
-                        "You must attach supporting documentation (client directive, manufacturer exclusivity letter) "
-                        "in 'Sole-Source Justification Documents' before submitting."
+                        "Sole-source supporting documents are missing.\n\n"
+                        "Attach a client directive or manufacturer exclusivity letter "
+                        "under 'Sole-Source Justification Documents' before submitting."
                     ))
             elif self.vendor_count < 3:
                 if not self.fewer_quotes_reason or len(self.fewer_quotes_reason.strip()) < 15:
                     raise UserError(_(
-                        "3-Vendor RFQ Compliance Hard-Stop:\n\n"
-                        "Procurement value (%s %.2f) meets or exceeds the company 3-vendor threshold (%s %.2f).\n\n"
-                        "A minimum of 3 independent competitive vendor bids is strictly mandatory.\n"
-                        "Currently, only %d vendor(s) are evaluated.\n\n"
-                        "To proceed with fewer quotes, provide a documented justification in 'Justification for Fewer Than 3 Quotes'."
+                        "3-vendor competitive bidding is required because the procurement value (%s %.2f) "
+                        "meets or exceeds the threshold (%s %.2f), and only %d vendor(s) are evaluated (minimum 3 required).\n\n"
+                        "Add quotes from at least 3 independent vendors, or enter a documented justification "
+                        "(minimum 15 characters) in 'Justification for Fewer Than 3 Quotes'."
                     ) % (
-                        self.currency_id.symbol or '', self.selected_quote_amount,
-                        self.currency_id.symbol or '', three_vendor_threshold,
+                        self.currency_id.symbol or self.currency_id.name or 'QAR', self.selected_quote_amount,
+                        self.currency_id.symbol or self.currency_id.name or 'QAR', three_vendor_threshold,
                         self.vendor_count
                     ))
 

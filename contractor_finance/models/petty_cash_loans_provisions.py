@@ -284,7 +284,10 @@ class ContractorPettyCashVoucher(models.Model):
         if not (self.env.su or self.env.user.has_group('contractor_core.group_contractor_site_engineer') or self.env.user.has_group('contractor_core.group_contractor_accountant')):
             raise AccessError(_("Access Denied: Only Site Engineers, Project Managers, Accountants, or Managers can approve petty cash vouchers."))
         if not self.receipt_attachment_ids:
-            raise UserError(_("Receipt Attachment Hard-Stop: A scanned receipt or vendor bill attachment is strictly mandatory."))
+            raise UserError(_(
+                "A scanned receipt or vendor bill attachment is required to approve this petty cash voucher.\n\n"
+                "Attach the receipt under Receipt Attachments and click Approve again."
+            ))
         self.with_context(bypass_state_lock=True).write({
             'state': 'approved',
             'approved_by_id': self.env.user.id,
@@ -296,12 +299,11 @@ class ContractorPettyCashVoucher(models.Model):
         self._ensure_state(('draft', 'approved'), _("disburse petty cash voucher"))
         if self.amount > self.float_id.current_balance:
             raise UserError(_(
-                "Petty Cash Balance Hard-Stop:\n\n"
-                "Voucher amount (%s %.2f) exceeds remaining float balance (%s %.2f).\n"
-                "Please request a float replenishment before making this disbursement."
+                "Voucher amount (%s %.2f) exceeds the remaining petty cash float balance (%s %.2f).\n\n"
+                "Request and complete a float replenishment before disbursing this voucher."
             ) % (
-                self.currency_id.symbol or '', self.amount,
-                self.currency_id.symbol or '', self.float_id.current_balance
+                self.currency_id.symbol or self.currency_id.name or 'QAR', self.amount,
+                self.currency_id.symbol or self.currency_id.name or 'QAR', self.float_id.current_balance
             ))
 
         vals = {'state': 'paid'}
@@ -451,9 +453,8 @@ class ContractorPettyCashCount(models.Model):
         for rec in self:
             if rec.counted_by_id and rec.custodian_id and rec.counted_by_id == rec.custodian_id:
                 raise ValidationError(_(
-                    "Internal Audit Hard-Stop:\n\n"
-                    "The surprise count auditor (%s) cannot be the float custodian.\n"
-                    "Surprise counts must be conducted independently by an external auditor, Senior Accountant, or Manager."
+                    "Segregation of duties violation: the float custodian (%s) cannot perform the surprise cash count.\n\n"
+                    "Assign an independent auditor, Senior Accountant, or Contractor Manager to perform the count."
                 ) % rec.custodian_id.name)
 
     @api.depends('physical_cash_counted', 'expected_cash_balance')
@@ -755,8 +756,8 @@ class ContractorLoanFacility(models.Model):
             for rec in self:
                 if rec.state in ('md_approved', 'active', 'closed'):
                     raise UserError(_(
-                        "Loan Governance Hard-Stop:\n\n"
-                        "Material loan terms on facility '%s' cannot be modified after MD approval without Managing Director authorization."
+                        "Material loan terms on facility '%s' cannot be changed after Managing Director approval.\n\n"
+                        "Ask the Managing Director to review and apply any changes to approved loan terms."
                     ) % rec.name)
         return super().write(vals)
 
@@ -1266,9 +1267,8 @@ class AccountAccountCOAGovernance(models.Model):
         if 'cost_head_category' in vals or 'is_project_cost_head' in vals:
             if not (self.env.su or self.env.user.has_group('contractor_core.group_contractor_md')):
                 raise UserError(_(
-                    "COA Governance Hard-Stop:\n\n"
-                    "Modifying project cost-head account mappings requires Managing Director authorization.\n"
-                    "Contact Finance Leadership to reclassify chart of account cost mappings."
+                    "Changing project cost-head mappings on the Chart of Accounts requires Managing Director authorization.\n\n"
+                    "Ask the Managing Director to approve and update this account mapping."
                 ))
             for acc in self:
                 old_val = acc.cost_head_category

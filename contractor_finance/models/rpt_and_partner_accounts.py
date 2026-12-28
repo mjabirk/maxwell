@@ -173,12 +173,12 @@ class AccountMoveRPTExtension(models.Model):
                 amount = abs(move.amount_total_signed or move.amount_total)
                 if amount >= threshold and not move.rpt_manager_approved:
                     raise UserError(_(
-                        "Related Party Governance Hard-Stop:\n\n"
-                        "Transaction with '%s' is categorized as a Material Related Party Transaction (%s %.2f >= Threshold %s %.2f).\n\n"
-                        "Posting is blocked until formal Management / Board RPT Approval is recorded."
+                        "Material Related Party Transaction with '%s' (%s %.2f >= materiality threshold %s %.2f) requires prior approval.\n\n"
+                        "Record formal Management / Board RPT Approval on this entry before posting."
                     ) % (
-                        move.partner_id.name, move.currency_id.symbol or '', amount,
-                        move.currency_id.symbol or '', threshold
+                        move.partner_id.name,
+                        move.currency_id.symbol or move.currency_id.name or 'QAR', amount,
+                        move.currency_id.symbol or move.currency_id.name or 'QAR', threshold
                     ))
                 if not move.is_arms_length:
                     justification = (move.arms_length_deviation_justification or '').strip()

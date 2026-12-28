@@ -141,23 +141,23 @@ class ContractorSiteVisit(models.Model):
 
         if len(obs) < 5:
             raise UserError(_(
-                "Site Visit Upload Gate: Detailed site observations (minimum 5 characters) are mandatory "
-                "before completing the inspection."
+                "Site observations are missing or too short (minimum 5 characters required).\n\n"
+                "Enter detailed site observations before completing the inspection."
             ))
         if len(meas) < 5:
             raise UserError(_(
-                "Site Visit Upload Gate: Detailed field measurements and dimensions are mandatory "
-                "before completing the inspection."
+                "Field measurements and dimensions are missing or too short (minimum 5 characters required).\n\n"
+                "Enter field measurements before completing the inspection."
             ))
         if not self.photo_ids:
             raise UserError(_(
-                "Site Visit Upload Gate: At least one site photograph must be uploaded "
-                "before this visit can be marked as completed."
+                "No site photographs are attached.\n\n"
+                "Upload at least one site photograph before marking this visit as completed."
             ))
         if not self.drawing_ids:
             raise UserError(_(
-                "Site Visit Upload Gate: At least one architectural drawing, CAD plan, or field sketch "
-                "must be uploaded before this visit can be marked as completed."
+                "No architectural drawing, CAD plan, or field sketch is attached.\n\n"
+                "Upload at least one drawing or sketch before marking this visit as completed."
             ))
 
         self.write({

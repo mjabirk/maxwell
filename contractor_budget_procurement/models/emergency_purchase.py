@@ -88,11 +88,13 @@ class PurchaseOrderEmergency(models.Model):
         cap = company.emergency_po_cap or 15000.0
         if self.amount_total > cap:
             raise UserError(_(
-                "Emergency Purchase Cap Exceeded Hard-Stop:\n\n"
-                "Total purchase value (%s %.2f) exceeds the Company Emergency Cap (%s %.2f).\n\n"
-                "Emergency bypass is prohibited for purchases exceeding this cap. "
-                "This procurement must follow standard Material Requisition (MR) and Comparative Statement (3-Vendor RFQ) procedures."
-            ) % (self.currency_id.symbol or '', self.amount_total, self.currency_id.symbol or '', cap))
+                "Emergency purchase total (%s %.2f) exceeds the company emergency limit (%s %.2f).\n\n"
+                "Reduce the amount within the cap, or process this purchase through a standard "
+                "Material Requisition (MR) and Comparative Statement (3-Vendor RFQ)."
+            ) % (
+                self.currency_id.symbol or self.currency_id.name or 'QAR', self.amount_total,
+                self.currency_id.symbol or self.currency_id.name or 'QAR', cap,
+            ))
 
         self.write({
             'emergency_manager_approved': True,

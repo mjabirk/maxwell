@@ -337,10 +337,9 @@ class AccountMoveThreeWayMatch(models.Model):
         for move in self:
             if move.move_type == 'in_invoice' and move.is_match_hold:
                 raise UserError(_(
-                    "3-Way Match Governance Hard-Stop:\n\n"
-                    "Vendor Bill '%s' cannot be posted or queued for payment.\n\n"
-                    "The bill has an active 3-Way Match Exception Hold:\n%s\n\n"
-                    "Quantities or rates must match PO/GRN records or be formally cleared by Senior Management."
+                    "Vendor Bill '%s' cannot be posted or paid because of an active 3-Way Match exception: %s.\n\n"
+                    "Reconcile bill quantities and unit prices against the PO and GRN, "
+                    "or obtain Senior Accountant / Management clearance."
                 ) % (move.name or 'Draft Bill', move.match_exception_reason or 'Quantity / Price Variance'))
         return super().action_post()
 
@@ -450,9 +449,8 @@ class AccountPaymentMakerChecker(models.Model):
 
         if self.prepared_by_id and self.env.user.id == self.prepared_by_id.id:
             raise UserError(_(
-                "Segregation of Duties Hard-Stop:\n\n"
-                "The user who prepared this payment (%s) cannot also approve it.\n"
-                "A distinct Contractor Manager must review and authorize the disbursement."
+                "Segregation of duties violation: the preparer (%s) cannot approve their own payment.\n\n"
+                "Have a different Contractor Manager review and approve this payment."
             ) % self.prepared_by_id.name)
 
         self.write({
@@ -566,12 +564,11 @@ class AccountPaymentMakerChecker(models.Model):
         for payment in self:
             if payment.payment_type == 'outbound' and payment.payment_workflow_state != 'released':
                 raise UserError(_(
-                    "3-Step Payment Maker-Checker Hard-Stop:\n\n"
-                    "Outbound Payment '%s' cannot be posted directly.\n"
-                    "It must proceed through the 3 mandatory gates:\n"
+                    "Outbound Payment '%s' cannot be posted directly until all 3 approval steps are completed:\n"
                     "1. Preparation (Accountant)\n"
-                    "2. Approval (Manager, distinct from preparer)\n"
-                    "3. Release (Authorized Releaser)"
+                    "2. Approval (Contractor Manager, different from preparer)\n"
+                    "3. Release (Authorized Releaser)\n\n"
+                    "Follow the payment workflow buttons in sequence before posting."
                 ) % (payment.name or 'Draft Payment'))
         return super().action_post()
 

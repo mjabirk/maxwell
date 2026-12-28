@@ -173,10 +173,8 @@ class ContractorDailyCostPosting(models.Model):
                 )
                 if not has_source:
                     raise UserError(_(
-                        "Cost Accounting Governance Hard-Stop:\n\n"
-                        "Manual creation of lump-sum Daily Cost Postings is prohibited.\n\n"
-                        "All project operational costs must be automatically generated from approved site documentation "
-                        "(Site Attendance, Material Consumption, or Subcontractor Work Logs)."
+                        "Manual lump-sum Daily Cost Postings cannot be created without source records.\n\n"
+                        "Generate daily costs from approved Site Attendance, Material Consumption, or Subcontractor Work Logs."
                     ))
 
         return super().create(vals_list)
@@ -191,9 +189,8 @@ class ContractorDailyCostPosting(models.Model):
         if posted_recs and not set(vals.keys()).issubset(allowed_meta_fields):
             if vals != {'state': 'correction_requested'}:
                 raise UserError(_(
-                    "Immutable Posted Record Hard-Stop:\n\n"
-                    "Posted Daily Cost Postings cannot be modified directly. "
-                    "Use 'Flag Correction to PM' to request site rectification."
+                    "Posted Daily Cost Postings cannot be edited directly.\n\n"
+                    "Click 'Flag Correction to PM' to request a site-level correction."
                 ))
         # Prevent manual modification of site calculated figures by Accounts
         if not self.env.su and ('line_ids' in vals or 'grand_total_cost' in vals):

@@ -56,7 +56,7 @@
                 <sheet>
                     <!-- Tool Clearance Hard-Stop Banner -->
                     <div class="alert alert-danger" role="alert" invisible="tool_clearance_status != 'unreturned'">
-                        <strong>Tool Custody Clearance Hard-Stop:</strong> Operative has outstanding tools in field custody.
+                        <strong>Tool Clearance Required:</strong> Operative has outstanding tools in field custody.
                         Settlement audit and final payout release are blocked until all tools are checked back into stores or a Manager Tool Clearance Exception is authorized.
                     </div>
 

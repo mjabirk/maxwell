@@ -257,11 +257,9 @@ class ContractorDailyProgressReport(models.Model):
 
             if not prior_dpr and not dpr.missing_prior_dpr_override:
                 raise ValidationError(_(
-                    "DPR Continuity Governance Hard-Stop:\n\n"
-                    "No submitted or approved DPR exists for Project '%s' on previous working day (%s).\n\n"
-                    "Daily Progress Reports must maintain an unbroken daily operational chain.\n"
-                    "Submission is blocked unless a 'Missing Prior DPR Override' is authorized by a Contractor Project Manager."
-                ) % (dpr.project_id.name, prev_working_day))
+                    "Missing prior working day DPR for Project '%s' on %s.\n\n"
+                    "Submit the missing DPR for %s first, or ask a Contractor Project Manager to authorize a 'Missing Prior DPR Override'."
+                ) % (dpr.project_id.name, prev_working_day, prev_working_day))
 
     @api.model_create_multi
     def create(self, vals_list):

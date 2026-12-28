@@ -7,7 +7,7 @@
             <form string="Client Negotiation &amp; Scope Revision">
                 <sheet>
                     <div class="alert alert-info mb-3" role="alert">
-                        <strong>Negotiation Governance Rule:</strong>
+                        <strong>Version Control Notice:</strong>
                         Logging client negotiations will automatically archive the current estimate into an immutable version snapshot (v2, v3...), attach the client's correspondence, and route the revised quote back for Contractor Manager review.
                     </div>
                     <group>

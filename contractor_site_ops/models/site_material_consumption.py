@@ -193,9 +193,8 @@ class ContractorSiteConsumption(models.Model):
         if self.variance_flagged:
             if not self.reconciliation_notes or len(self.reconciliation_notes.strip()) < 15:
                 raise UserError(_(
-                    "Storekeeper Material Reconciliation Hard-Stop:\n\n"
-                    "One or more material lines exceed store-issued quantities beyond the allowable tolerance (%.1f%%).\n\n"
-                    "Documented investigation findings (minimum 15 characters) in 'Reconciliation Notes' are mandatory before closing reconciliation."
+                    "One or more material lines exceed store-issued quantities beyond the %.1f%% tolerance.\n\n"
+                    "Enter investigation findings (minimum 15 characters) in 'Reconciliation Notes' before closing reconciliation."
                 ) % tolerance)
 
         self.with_context(bypass_state_lock=True).write({

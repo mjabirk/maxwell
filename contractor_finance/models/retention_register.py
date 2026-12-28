@@ -451,9 +451,8 @@ class ContractorRetentionRegister(models.Model):
         self.ensure_one()
         if not self.snags_rectified_confirmed:
             raise UserError(_(
-                "Snag Rectification Governance Hard-Stop:\n\n"
-                "Retention release blocked. Project Manager snag rectification has not been certified for project '%s'.\n"
-                "All outstanding defect items must be completed before release authorization."
+                "Retention release for Project '%s' cannot be authorized until snag rectification is certified.\n\n"
+                "Have the Project Manager confirm all snag list items are resolved and certify snag clearance first."
             ) % self.project_id.name)
 
         threshold = self.company_id.po_md_approval_threshold or 50000.0

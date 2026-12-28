@@ -68,9 +68,9 @@
                 </header>
                 <sheet>
                     <div class="alert alert-danger py-2 mb-2" role="alert" invisible="not requires_md_approval or state not in ('submitted', 'draft')">
-                        <strong>Executive Governance Gate:</strong>
+                        <strong>MD Approval Required:</strong>
                         This Variation Order exceeds the company MD threshold or cumulative contract trigger ratio (Cumulative Ratio: <field name="cumulative_vo_ratio" class="oe_inline"/>%).
-                        Managing Director approval is strictly required.
+                        Managing Director approval is required.
                     </div>
 
                     <div class="oe_title">
@@ -217,11 +217,11 @@
                             </div>
                         </page>
 
-                        <page string="Client Acceptance Gate" name="page_vo_acceptance"
+                        <page string="Client Acceptance" name="page_vo_acceptance"
                               groups="contractor_core.group_contractor_sales_admin,contractor_core.group_contractor_project_manager,contractor_core.group_contractor_manager">
                             <div class="alert alert-warning py-2 mb-2" role="alert">
-                                <strong>Integration Gate Hard-Stop:</strong>
-                                Budget integration into the project master budget is strictly blocked until client signed acceptance documents (Signed VO form, LPO, Addendum) are attached below.
+                                <strong>Client Acceptance Required:</strong>
+                                Budget integration into the project master budget is blocked until client signed acceptance documents (Signed VO form, LPO, Addendum) are attached below.
                             </div>
                             <group>
                                 <field name="client_acceptance_ref" readonly="state == 'integrated'"/>

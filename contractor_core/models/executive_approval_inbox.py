@@ -284,7 +284,7 @@ class ContractorApprovalInbox(models.Model):
                     'partner_id': False,
                     'company_id': pc.company_id.id,
                     'amount': 0.0,
-                    'state_label': _('Period Lock Authorization (%.0f%% gates)') % pct,
+                    'state_label': _('Period Lock Authorization (%.0f%% checklist complete)') % pct,
                     'submitted_datetime': pending_dt,
                     'sla_status': self._compute_sla_flag(pending_dt, pc.company_id, 48),
                 })

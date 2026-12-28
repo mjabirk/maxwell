@@ -153,10 +153,9 @@ class ContractorProjectBudget(models.Model):
         if not budget:
             project = self.env['project.project'].browse(project_id)
             raise UserError(_(
-                "Budget Governance Hard-Stop:\n\n"
-                "No active Project Master Budget exists for Project '%s'.\n"
-                "A project budget carrying baseline and VO allocations is strictly mandatory "
-                "before creating Material Requisitions or Purchase Orders."
+                "No active Project Master Budget exists for Project '%s'.\n\n"
+                "Create and activate a Project Master Budget with baseline allocations "
+                "before raising Material Requisitions or Purchase Orders."
             ) % project.name)
 
         # Refresh live consumption before evaluating remaining budget
@@ -175,13 +174,12 @@ class ContractorProjectBudget(models.Model):
         if requested_amount > remaining:
             if not budget.override_approved:
                 project = self.env['project.project'].browse(project_id)
-                currency = budget.currency_id.symbol or ''
+                currency = budget.currency_id.symbol or budget.currency_id.name or 'QAR'
                 raise UserError(_(
-                    "Budget Overrun Hard-Stop Enforced:\n\n"
-                    "Requested expenditure (%s %.2f) exceeds remaining budget (%s %.2f) "
+                    "Requested amount (%s %.2f) exceeds the remaining budget (%s %.2f) "
                     "for Project '%s' under Cost Head '%s'.\n\n"
-                    "Procurement is blocked until an internal budget revision or an approved "
-                    "management override by a Contractor Manager or Managing Director is executed."
+                    "Submit an Internal Budget Revision to reallocate funds, or request "
+                    "a budget override from a Contractor Manager or Managing Director."
                 ) % (currency, requested_amount, currency, remaining, project.name, (cost_head or 'General').title()))
         return True
 

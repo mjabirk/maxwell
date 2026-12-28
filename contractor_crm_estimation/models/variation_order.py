@@ -292,7 +292,10 @@ class ContractorVariationOrder(models.Model):
         self.ensure_one()
         self._ensure_state('draft', _("submit variation order"))
         if self.total_estimated_cost <= 0:
-            raise UserError(_("Variation Order Submission Gate: Consolidated VO cost must be greater than zero."))
+            raise UserError(_(
+                "Consolidated Variation Order cost (%s %.2f) must be greater than zero.\n\n"
+                "Add labor or material cost lines before submitting this Variation Order."
+            ) % (self.currency_id.symbol or self.currency_id.name or 'QAR', self.total_estimated_cost))
 
         company = self.company_id or self.env.company
         md_threshold = company.vo_md_approval_threshold or 50000.0
@@ -415,9 +418,8 @@ class ContractorVariationOrder(models.Model):
         self._ensure_state(('manager_approved', 'md_approved', 'sent_to_client'), _("mark as client accepted"))
         if not self.client_acceptance_attachment_ids:
             raise UserError(_(
-                "Client Acceptance Gate Hard-Stop:\n\n"
-                "You must upload client signed acceptance documents (Signed VO Form, LPO, or Contract Addendum) "
-                "before marking this Variation Order as Client Accepted."
+                "Client signed acceptance documents are missing.\n\n"
+                "Upload the Signed VO Form, LPO, or Contract Addendum before marking this Variation Order as Client Accepted."
             ))
         self.with_context(bypass_state_lock=True).write({
             'state': 'client_accepted',
@@ -440,8 +442,8 @@ class ContractorVariationOrder(models.Model):
         self._ensure_state(('manager_approved', 'md_approved', 'sent_to_client', 'client_accepted'), _("integrate variation order"))
         if not self.client_acceptance_attachment_ids:
             raise UserError(_(
-                "Hard-Stop Integration Gate:\n\n"
-                "Cannot integrate into budget or billing until client acceptance documents are uploaded."
+                "Cannot integrate this Variation Order into project budget or billing without client acceptance documents.\n\n"
+                "Upload the Signed VO Form, LPO, or Contract Addendum in the Client Acceptance tab first."
             ))
 
         budget = self.project_id.budget_ids.filtered(lambda b: getattr(b, 'is_active', True))[:1] or self.project_id.budget_ids[:1]

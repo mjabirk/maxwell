@@ -695,31 +695,43 @@ class SaleOrder(models.Model):
             raise UserError(_("Quotation '%s' can only be submitted from Draft state (current: %s).") % (self.name, self.contractor_quote_state))
 
         if self.total_labour_cost <= 0:
-            raise UserError(_("Cost Estimation Hard-Stop: Block 1 (Labor Cost) must be greater than zero."))
+            raise UserError(_(
+                "Labor Cost (Block 1) is currently %s %.2f and must be greater than zero.\n\n"
+                "Add labor cost lines in Block 1 before submitting the quotation."
+            ) % (self.currency_id.symbol or self.currency_id.name or 'QAR', self.total_labour_cost))
         if self.total_material_cost <= 0:
-            raise UserError(_("Cost Estimation Hard-Stop: Block 2 (Material Cost) must be greater than zero."))
+            raise UserError(_(
+                "Material Cost (Block 2) is currently %s %.2f and must be greater than zero.\n\n"
+                "Add material cost lines in Block 2 before submitting the quotation."
+            ) % (self.currency_id.symbol or self.currency_id.name or 'QAR', self.total_material_cost))
         if not self.payment_term_id:
-            raise UserError(_("Commercial Governance Hard-Stop: Payment Terms must be specified before submission."))
+            raise UserError(_(
+                "Payment Terms are not set on this quotation.\n\n"
+                "Select Payment Terms before submitting for approval."
+            ))
         if self.proposed_quotation_value <= self.total_estimated_cost:
-            raise UserError(_("Pricing Hard-Stop: Proposed quotation value must exceed consolidated estimated cost."))
+            raise UserError(_(
+                "Proposed quotation value (%s %.2f) must be greater than the consolidated estimated cost (%s %.2f).\n\n"
+                "Increase the proposed quotation price or review your cost breakdown before submitting."
+            ) % (
+                self.currency_id.symbol or self.currency_id.name or 'QAR', self.proposed_quotation_value,
+                self.currency_id.symbol or self.currency_id.name or 'QAR', self.total_estimated_cost,
+            ))
 
         if self.lead_id and self.lead_id.requires_fresh_cost_review:
             raise UserError(_(
-                "Fresh Cost Review Hard-Stop:\n\n"
-                "The source lead was previously lost or placed on hold.\n"
-                "You must re-verify labor and material rates on the lead and clear the "
-                "'Requires Fresh Cost Review' flag before submitting."
-            ))
+                "Lead '%s' was previously lost or placed on hold and requires a fresh cost review.\n\n"
+                "Re-verify labor and material rates on the lead and clear the 'Requires Fresh Cost Review' flag before submitting."
+            ) % self.lead_id.name)
 
         # Margin Threshold Compliance Check
         min_margin = self.company_id.min_quotation_margin_pct or 15.0
         if self.effective_margin_pct < min_margin:
             if not self.margin_override_approved:
                 raise UserError(_(
-                    "Margin Governance Hard-Stop:\n\n"
-                    "The effective quotation margin (%.2f%%) is below the company minimum threshold (%.2f%%).\n"
-                    "Submission is blocked until a Contractor Manager approves a Margin Override."
-                ) % (self.effective_margin_pct, min_margin))
+                    "Quotation margin (%.2f%%) is below the company minimum margin (%.2f%%).\n\n"
+                    "Adjust pricing to meet the %.2f%% minimum, or ask a Contractor Manager to approve a Margin Override."
+                ) % (self.effective_margin_pct, min_margin, min_margin))
 
         # Assign original engineer if not set
         if not self.original_engineer_id:
@@ -1167,9 +1179,8 @@ class SaleOrder(models.Model):
             ) % (self.name, self.contractor_quote_state))
         if not self.acceptance_document_ids:
             raise UserError(_(
-                "Customer Acceptance Gate:\n\n"
-                "You must upload client signed acceptance documents (Signed Quote, LPO, or Contract) "
-                "before marking this quotation as Accepted."
+                "Client signed acceptance documents are missing.\n\n"
+                "Upload the Signed Quotation, LPO, or Contract under Acceptance Documents before marking this quotation as Accepted."
             ))
         if not self.acceptance_doc_type:
             raise UserError(_("Please select the Acceptance Document Type (e.g. Signed Quote, LPO, Contract)."))
@@ -1207,9 +1218,8 @@ class SaleOrder(models.Model):
         # Hard-Stop Acceptance Gate
         if not self.acceptance_document_ids:
             raise UserError(_(
-                "Customer Acceptance Gate Hard-Stop:\n\n"
-                "Project conversion is strictly blocked until client acceptance documents "
-                "(Signed Quote, LPO, or Contract) are uploaded."
+                "Cannot convert to a project because client acceptance documents are missing.\n\n"
+                "Upload the Signed Quotation, LPO, or Contract under Acceptance Documents first."
             ))
 
         # 0. Ensure sales order lines are synchronized with 4-block proposed quotation value
@@ -1353,16 +1363,14 @@ class SaleOrder(models.Model):
         for order in remaining:
             if not order.acceptance_document_ids:
                 raise UserError(_(
-                    "Commercial Governance Gate Hard-Stop:\n\n"
-                    "Confirmation of Quotation '%s' is strictly blocked until client signed acceptance "
-                    "documents (Signed Quotation, LPO, or Contract) are uploaded in the Acceptance Documents tab."
+                    "Cannot confirm Quotation '%s' without client signed acceptance documents.\n\n"
+                    "Upload the Signed Quotation, LPO, or Contract in the Acceptance Documents tab before confirming."
                 ) % order.name)
             if order.contractor_quote_state not in ('accepted', 'converted'):
                 raise UserError(_(
-                    "Commercial Governance Gate Hard-Stop:\n\n"
-                    "Quotation '%s' cannot be confirmed while in '%s' status.\n"
-                    "It must be reviewed, approved, dispatched, and formally marked as 'Accepted' "
-                    "with client acceptance documents attached."
+                    "Quotation '%s' cannot be confirmed from '%s' status.\n\n"
+                    "Complete review, approval, client dispatch, and mark the quotation as 'Accepted' "
+                    "with signed acceptance documents attached before confirming."
                 ) % (order.name, order.contractor_quote_state))
         return super(SaleOrder, remaining).action_confirm()
 
@@ -1371,10 +1379,8 @@ class SaleOrder(models.Model):
         for order in self:
             if not order.acceptance_document_ids:
                 raise UserError(_(
-                    "Customer Acceptance Gate Hard-Stop:\n\n"
-                    "Customer invoice creation is strictly prohibited for Quotation '%s'.\n"
-                    "Contractor governance mandates verified client acceptance documents (Signed Quote, LPO, or Contract) "
-                    "before generating customer invoices."
+                    "Cannot generate a customer invoice for Quotation '%s' without client acceptance documents.\n\n"
+                    "Upload the verified Signed Quotation, LPO, or Contract in the Acceptance Documents tab first."
                 ) % order.name)
         return super()._create_invoices(final=final, grouped=grouped)
 

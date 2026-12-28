@@ -318,10 +318,8 @@ class ContractorEmployeeExit(models.Model):
             if exit_rec.state in ('accountant_approved', 'released'):
                 if exit_rec.tool_clearance_status == 'unreturned':
                     raise ValidationError(_(
-                        "Tool Clearance Governance Hard-Stop:\n\n"
-                        "Cannot approve or release final exit settlement.\n"
-                        "Operative '%s' has %d unreturned tool(s) in field custody.\n\n"
-                        "All tools must be returned to stores or an approved Management Tool Exception must be authorized."
+                        "Cannot approve or release final exit settlement for '%s' while %d tool(s) remain unreturned.\n\n"
+                        "Check all tools back into stores, or obtain a Manager Tool Clearance Exception."
                     ) % (exit_rec.employee_id.name, exit_rec.unreturned_tool_count))
 
     @api.model_create_multi
@@ -432,8 +430,8 @@ class ContractorEmployeeExit(models.Model):
         self._compute_tool_clearance()
         if self.tool_clearance_status == 'unreturned':
             raise UserError(_(
-                "Tool Clearance Hard-Stop:\n\n"
-                "Audit approval blocked. Operative '%s' has %d unreturned tool(s) in custody."
+                "Audit approval blocked: '%s' still has %d unreturned tool(s) in custody.\n\n"
+                "Return all tools to stores or obtain a Manager Tool Clearance Exception before approving."
             ) % (self.employee_id.name, self.unreturned_tool_count))
 
         self.write({
@@ -540,8 +538,8 @@ class ContractorEmployeeExit(models.Model):
         self._compute_tool_clearance()
         if self.tool_clearance_status == 'unreturned':
             raise UserError(_(
-                "Tool Clearance Hard-Stop:\n\n"
-                "Settlement release blocked. Operative '%s' has %d unreturned tool(s) in custody."
+                "Settlement release blocked: '%s' still has %d unreturned tool(s) in custody.\n\n"
+                "Return all tools to stores or obtain a Manager Tool Clearance Exception before releasing payout."
             ) % (self.employee_id.name, self.unreturned_tool_count))
 
         # 1. Post Accounting Entry if payout > 0

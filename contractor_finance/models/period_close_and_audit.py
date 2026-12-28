@@ -487,10 +487,9 @@ class ContractorPeriodClose(models.Model):
             clean_cf = (self.carry_forward_reason or '').strip()
             if len(clean_cf) < 15:
                 raise UserError(_(
-                    "Period Close Governance Hard-Stop:\n\n"
-                    "Cannot lock accounting period '%s'.\n"
-                    "Checklist is currently %.1f%% complete (Gates are outstanding).\n\n"
-                    "To lock with pending gates, a documented 'Management Carry-Forward & Exception Justification' (minimum 15 characters) is strictly mandatory."
+                    "Cannot lock accounting period '%s' because the close checklist is %.1f%% complete with pending items.\n\n"
+                    "Clear all remaining checklist items, or enter a documented justification (minimum 15 characters) "
+                    "in 'Management Carry-Forward & Exception Justification' to lock with exceptions."
                 ) % (self.name, self.completion_percentage))
             self.carry_forward_authorized_by_id = self.env.user.id
 
@@ -560,10 +559,8 @@ class ContractorPeriodClose(models.Model):
         ], limit=1)
         if locked_period:
             raise ValidationError(_(
-                "Locked Accounting Period Hard-Stop:\n\n"
-                "Posting date %s falls within locked accounting period '%s' (%s to %s).\n"
-                "Financial postings into closed periods are strictly prohibited. "
-                "Reopen the period with documented Manager authorization first."
+                "Posting date %s falls inside locked accounting period '%s' (%s to %s).\n\n"
+                "Use a posting date in an open period, or ask a Contractor Manager to reopen the period with a documented reason."
             ) % (target_date, locked_period.name, locked_period.date_start, locked_period.date_end))
         return True
 
@@ -584,9 +581,8 @@ class ContractorPeriodClose(models.Model):
             )
             if not is_valid_reopen:
                 raise UserError(_(
-                    "Locked Accounting Period Hard-Stop:\n\n"
-                    "Modifications to locked accounting period records are strictly prohibited. "
-                    "Use 'Reopen Accounting Period' with Manager justification first."
+                    "Locked accounting period records cannot be edited directly.\n\n"
+                    "Click 'Reopen Accounting Period' with Contractor Manager authorization before making changes."
                 ))
         return super().write(vals)
 
@@ -743,8 +739,8 @@ class ContractorAuditQuery(models.Model):
             raise UserError(_("Audit query must have Management Responded status before it can be closed."))
         if self.has_audit_adjustment and not self.md_approved:
             raise UserError(_(
-                "Hard-Stop: Material audit adjustments require Managing Director authorization "
-                "before closing this audit query."
+                "Material audit adjustments require Managing Director approval before this audit query can be closed.\n\n"
+                "Obtain Managing Director approval on the adjustment, then close the audit query."
             ))
         self.write({'status': 'closed'})
         self.message_post(

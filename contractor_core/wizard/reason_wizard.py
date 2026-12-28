@@ -74,8 +74,8 @@ class ContractorReasonWizard(models.TransientModel):
         clean_reason = (self.reason or '').strip()
         if not clean_reason or len(clean_reason) < 5:
             raise UserError(_(
-                "A comprehensive explanation (minimum 5 characters) is strictly mandatory "
-                "to proceed with this action under Contractor Platform Governance."
+                "A written reason of at least 5 characters is required to proceed with this action.\n\n"
+                "Enter a brief explanation in the Reason field and submit again."
             ))
 
         if not self.res_model or not self.res_id:
@@ -140,7 +140,7 @@ class ContractorReasonWizard(models.TransientModel):
             action_label = dict(self._fields['action_type'].selection).get(self.action_type, self.action_type)
             record.message_post(
                 body=Markup(_(
-                    "<p><strong>Governance Action Executed:</strong> %s</p>"
+                    "<p><strong>Action Executed:</strong> %s</p>"
                     "<p><strong>Executed By:</strong> %s</p>"
                     "<p><strong>Documented Reason:</strong></p>"
                     "<blockquote>%s</blockquote>"

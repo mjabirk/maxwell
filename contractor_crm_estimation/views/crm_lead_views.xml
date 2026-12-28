@@ -87,7 +87,7 @@
                     This lead was previously closed or placed on hold. Labor and material rates must be re-validated before submitting quotations.
                 </div>
                 <div class="alert alert-warning mb-0" role="alert" invisible="has_completed_site_visit or contractor_state in ('won', 'lost', 'declined')">
-                    <strong>Site Visit Upload Gate Active:</strong>
+                    <strong>Completed Site Visit Required:</strong>
                     At least one Site Visit must be marked as <b>Completed</b> with field observations, measurements, photos, and drawings before a Cost Estimate can be generated.
                 </div>
             </xpath>

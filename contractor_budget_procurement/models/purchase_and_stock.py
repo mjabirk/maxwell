@@ -138,8 +138,8 @@ class PurchaseOrder(models.Model):
             if is_central:
                 if order.project_id:
                     raise UserError(_(
-                        "Central Store Replenishment Hard-Stop:\n\n"
-                        "Purchase Order '%s' is marked as Central Store Replenishment (No Project) and cannot have a Project Code assigned."
+                        "Purchase Order '%s' is marked as Central Store Replenishment and cannot have a Project Code assigned.\n\n"
+                        "Clear the Project Code, or uncheck 'Central Store Replenishment' if this order is for a specific project."
                     ) % order.name)
                 company = order.company_id or self.env.company
                 wh = order.picking_type_id.warehouse_id if order.picking_type_id else False
@@ -150,8 +150,8 @@ class PurchaseOrder(models.Model):
                         wh = central_pt.warehouse_id
                 if not wh or getattr(wh, 'warehouse_type', False) == 'project_site' or getattr(wh, 'project_id', False):
                     raise UserError(_(
-                        "Central Warehouse Hard-Stop:\n\n"
-                        "Central Store Replenishment PO '%s' cannot deliver to a Project Site Store."
+                        "Central Store Replenishment PO '%s' cannot be delivered to a Project Site Store.\n\n"
+                        "Change 'Deliver To' to a Central Warehouse / Store operation type before confirming."
                     ) % order.name)
                 if getattr(wh, 'warehouse_type', False) != 'central':
                     has_dedicated_central = bool(self.env['stock.warehouse'].search_count([
@@ -160,43 +160,44 @@ class PurchaseOrder(models.Model):
                     ], limit=1))
                     if has_dedicated_central:
                         raise UserError(_(
-                            "Central Warehouse Hard-Stop:\n\n"
-                            "Central Store Replenishment PO '%s' must deliver to a Central Warehouse / Store "
-                            "('Deliver To' operation type must belong to a warehouse with Contractor Store Type = 'Central Warehouse / Store')."
+                            "Central Store Replenishment PO '%s' must deliver to a Central Warehouse / Store.\n\n"
+                            "Select a 'Deliver To' operation type belonging to a warehouse with Store Type = 'Central Warehouse / Store'."
                         ) % order.name)
 
             # 1B. MR or Emergency Purchase Hard-Stop (Standard project POs require MR; Emergency requires Manager sign-off)
             if is_emergency:
                 if not getattr(order, 'emergency_reason_code', False) or len((getattr(order, 'emergency_explanation', '') or '').strip()) < 15:
                     raise UserError(_(
-                        "Emergency Purchase Governance Hard-Stop:\n\n"
-                        "PO '%s' requires a valid Emergency Classification and Justification (min 15 characters)."
+                        "Emergency PO '%s' is missing a valid Emergency Classification or Justification (minimum 15 characters required).\n\n"
+                        "Select an Emergency Classification and enter at least 15 characters of justification before confirming."
                     ) % order.name)
                 if not getattr(order, 'emergency_manager_approved', False):
                     raise UserError(_(
-                        "Emergency Purchase Authorization Hard-Stop:\n\n"
-                        "Emergency PO '%s' cannot be confirmed without prior Contractor Manager authorization "
-                        "(click 'Authorize Emergency Purchase')."
+                        "Emergency PO '%s' has not been authorized by a Contractor Manager.\n\n"
+                        "Ask a Contractor Manager to click 'Authorize Emergency Purchase' before confirming."
                     ) % order.name)
                 cap = order.company_id.emergency_po_cap or 15000.0
                 if order.amount_total > cap:
                     raise UserError(_(
-                        "Emergency Purchase Cap Hard-Stop:\n\n"
-                        "Emergency PO '%s' (%s %.2f) exceeds the company Emergency Cap (%s %.2f)."
-                    ) % (order.name, order.currency_id.symbol or '', order.amount_total, order.currency_id.symbol or '', cap))
+                        "Emergency PO '%s' total (%s %.2f) exceeds the company Emergency Cap (%s %.2f).\n\n"
+                        "Reduce the PO amount within the cap, or process the purchase through a standard "
+                        "Material Requisition and Comparative Statement."
+                    ) % (
+                        order.name,
+                        order.currency_id.symbol or order.currency_id.name or 'QAR', order.amount_total,
+                        order.currency_id.symbol or order.currency_id.name or 'QAR', cap,
+                    ))
             elif not is_central and order.project_id:
                 if not order.requisition_id:
                     raise UserError(_(
-                        "Procurement Governance Hard-Stop:\n\n"
-                        "Direct confirmation of project Purchase Order '%s' is prohibited.\n\n"
-                        "All project purchases must originate from an approved Material Requisition (MR) "
-                        "or be authorized as an Emergency Purchase. Leave Project Code empty for company assets, "
-                        "company expenses, or Central Store Replenishment orders."
+                        "Project Purchase Order '%s' cannot be confirmed without an approved Material Requisition or Emergency Purchase authorization.\n\n"
+                        "Link an approved Material Requisition, obtain Emergency Purchase authorization, or clear the Project Code "
+                        "if this is a non-project company expense or Central Store Replenishment."
                     ) % order.name)
                 if order.requisition_id.state not in ('approved', 'cs_in_progress', 'po_created', 'done'):
                     raise UserError(_(
-                        "Procurement Governance Hard-Stop:\n\n"
-                        "Material Requisition '%s' is in '%s' state and must be approved before confirming PO '%s'."
+                        "Linked Material Requisition '%s' is currently '%s' and must be approved before confirming PO '%s'.\n\n"
+                        "Complete approval of the Material Requisition first, then confirm this Purchase Order."
                     ) % (order.requisition_id.name, order.requisition_id.state, order.name))
 
             # 2. Executive Threshold Check
@@ -209,12 +210,11 @@ class PurchaseOrder(models.Model):
                     })
                 else:
                     raise UserError(_(
-                        "Executive Threshold Hard-Stop:\n\n"
-                        "PO '%s' value (%s %.2f) meets or exceeds the PO MD Approval Threshold (%s %.2f).\n"
-                        "Please click 'Request MD Approval' first; Managing Director sign-off is mandatory before confirmation."
+                        "Purchase Order '%s' value (%s %.2f) meets or exceeds the MD approval threshold (%s %.2f).\n\n"
+                        "Click 'Request MD Approval' and obtain Managing Director sign-off before confirming."
                     ) % (
-                        order.name, order.currency_id.symbol or '', order.amount_total,
-                        order.currency_id.symbol or '', order.company_id.po_md_approval_threshold or 50000.0
+                        order.name, order.currency_id.symbol or order.currency_id.name or 'QAR', order.amount_total,
+                        order.currency_id.symbol or order.currency_id.name or 'QAR', order.company_id.po_md_approval_threshold or 50000.0
                     ))
 
             # 3. Accumulate Budget Request (untaxed, post-discount, company currency, avoiding duplicate MR offsets)
@@ -654,8 +654,8 @@ class StockPicking(models.Model):
             if picking.picking_type_code == 'incoming' and not self.env.su:
                 if not any(self.env.user.has_group(g) for g in grn_allowed_groups):
                     raise AccessError(_(
-                        "GRN Governance Hard-Stop:\n\n"
-                        "Only authorized Storekeepers, Site Engineers, Project Managers, or Managers may validate Goods Receipt Notes."
+                        "You do not have permission to validate Goods Receipt Notes.\n\n"
+                        "Ask an authorized Storekeeper, Site Engineer, Project Manager, or Contractor Manager to validate this receipt."
                     ))
             tolerance = picking.company_id.over_delivery_tolerance_pct or 0.0
             mult = 1.0 + (tolerance / 100.0)
@@ -667,16 +667,19 @@ class StockPicking(models.Model):
                 if picking.picking_type_code == 'incoming' and move.product_uom_qty > 0 and (move.quantity + rej_qty) > (move.product_uom_qty * mult):
                     if not picking.over_delivery_approved:
                         raise UserError(_(
-                            "GRN Over-Delivery Hard-Stop Enforced:\n\n"
-                            "Product '%s' total delivered quantity (accepted %.2f + rejected %.2f) exceeds ordered quantity (%.2f) "
-                            "beyond the allowable company tolerance (%.1f%%).\n\n"
-                            "Receipt validation is blocked until authorized by a Contractor Manager."
-                        ) % (move.product_id.display_name, move.quantity, rej_qty, move.product_uom_qty, tolerance))
+                            "Over-delivery on '%s': total received quantity (accepted %.2f + rejected %.2f = %.2f) "
+                            "exceeds the ordered quantity (%.2f) beyond the %.1f%% tolerance (max allowed: %.2f).\n\n"
+                            "Adjust the received quantities to match the order, or request Contractor Manager over-delivery approval before validating."
+                        ) % (
+                            move.product_id.display_name,
+                            move.quantity, rej_qty, move.quantity + rej_qty,
+                            move.product_uom_qty, tolerance, move.product_uom_qty * mult,
+                        ))
                 if rej_qty > 0:
                     if not (move.rejection_reason or '').strip():
                         raise UserError(_(
-                            "GRN Rejection Hard-Stop:\n\n"
-                            "Product '%s' has rejected quantity (%.2f). Please specify the 'Reason for Rejection' before validating."
+                            "Missing rejection reason for '%s' (rejected quantity: %.2f).\n\n"
+                            "Enter the 'Reason for Rejection' on the line before validating the receipt."
                         ) % (move.product_id.display_name, move.rejected_qty))
                     if not move.rejection_action:
                         move.rejection_action = 'return_to_vendor'

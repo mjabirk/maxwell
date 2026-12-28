@@ -56,9 +56,8 @@ class ContractorNoDeleteMixin(models.AbstractModel):
         if not self.env.su:
             record_desc = self._description or self._name
             raise UserError(_(
-                "Deletion of %s records is strictly prohibited by Contractor Platform Governance.\n\n"
-                "To maintain full auditability and compliance, records cannot be unlinked once created.\n"
-                "Please use Cancel, Decline, or Withdraw with a documented justification instead."
+                "Record deletion is not allowed for %s records to preserve the audit trail.\n\n"
+                "Use Cancel, Decline, or Withdraw and provide a reason instead."
             ) % record_desc)
         return super().unlink()
 
@@ -456,7 +455,7 @@ class ContractorReasonMixin(models.AbstractModel):
         self.ensure_one()
         return {
             'type': 'ir.actions.act_window',
-            'name': _('Document Governance: %s') % (action_type.title() if action_type else 'Action'),
+            'name': _('Document Action: %s') % (action_type.title() if action_type else 'Action'),
             'res_model': 'contractor.reason.wizard',
             'view_mode': 'form',
             'target': 'new',

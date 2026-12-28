@@ -241,9 +241,9 @@ class ContractorMaterialRequisition(models.Model):
         # Mandatory stock verification hard-stop
         if not self.stock_checked:
             raise UserError(_(
-                "Procurement Governance Hard-Stop:\n\n"
-                "You must verify and check 'Surplus & Central Stock Inspected' before submitting this requisition.\n"
-                "Central stores and inter-project transfers must be utilized where surplus stock exists."
+                "Central and surplus stock inspection has not been confirmed.\n\n"
+                "Check central stores and project surplus inventory for available stock, "
+                "then tick 'Surplus & Central Stock Inspected' before submitting."
             ))
 
         # Project Budget Hard-Stop
@@ -382,12 +382,12 @@ class ContractorMaterialRequisition(models.Model):
             raise UserError(_("A direct PO can only be generated from an Approved Material Requisition."))
         if not self.is_below_rfq_threshold:
             raise UserError(_(
-                "3-Vendor RFQ Policy Enforced:\n\n"
-                "MR value (%s %.2f) meets or exceeds the RFQ threshold (%s %.2f).\n"
-                "Please create a Comparative Statement instead of a direct PO."
+                "Direct PO creation is not allowed because the Material Requisition value (%s %.2f) "
+                "meets or exceeds the 3-vendor RFQ threshold (%s %.2f).\n\n"
+                "Create a Comparative Statement to collect competitive vendor quotes instead of a direct PO."
             ) % (
-                self.currency_id.symbol or '', self.total_estimated_amount,
-                self.currency_id.symbol or '', self.company_id.rfq_three_vendor_threshold or 10000.0,
+                self.currency_id.symbol or self.currency_id.name or 'QAR', self.total_estimated_amount,
+                self.currency_id.symbol or self.currency_id.name or 'QAR', self.company_id.rfq_three_vendor_threshold or 10000.0,
             ))
         if not self.preferred_vendor_id:
             raise UserError(_("Please select a 'Direct PO Vendor (Below Threshold)' before generating the Purchase Order."))

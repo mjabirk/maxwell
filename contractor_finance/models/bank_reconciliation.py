@@ -244,17 +244,15 @@ class ContractorBankReconciliation(models.Model):
 
         if self.prepared_by_id and self.env.user.id == self.prepared_by_id.id:
             raise UserError(_(
-                "Segregation of Duties Hard-Stop:\n\n"
-                "The user who prepared this reconciliation (%s) cannot also review and certify it.\n"
-                "A distinct Senior Accountant or Manager must independently audit the statement."
+                "Segregation of duties violation: the preparer (%s) cannot certify their own bank reconciliation.\n\n"
+                "Have a different Senior Accountant or Contractor Manager independently review and certify this statement."
             ) % self.prepared_by_id.name)
 
         if not self.is_balanced and abs(self.reconciled_difference) > 0.01:
             raise UserError(_(
-                "Bank Reconciliation Variance Hard-Stop:\n\n"
-                "Cannot certify reconciliation with an outstanding variance of %s %.2f.\n"
-                "All items must be matched or an authorized adjustment posted before sign-off."
-            ) % (self.currency_id.symbol or '', self.reconciled_difference))
+                "Cannot certify bank reconciliation with an unresolved variance of %s %.2f (allowed: 0.00).\n\n"
+                "Match all unreconciled bank items or post an authorized adjustment entry before certifying."
+            ) % (self.currency_id.symbol or self.currency_id.name or 'QAR', self.reconciled_difference))
 
         self.write({
             'state': 'approved',

@@ -1,0 +1,1282 @@
+diff --git a/contractor_budget_procurement/models/comparative_statement.py b/contractor_budget_procurement/models/comparative_statement.py
+index c9e9d2d..8f68362 100644
+--- a/contractor_budget_procurement/models/comparative_statement.py
++++ b/contractor_budget_procurement/models/comparative_statement.py
+@@ -251,7 +251,10 @@ class ContractorComparativeStatement(models.Model):
+ 
+         selected_lines = self.line_ids.filtered(lambda l: l.is_selected)
+         if not selected_lines:
+-            raise UserError(_("Governance Hard-Stop:\nYou must select at least one vendor line for award ('Award / Selected Vendor')."))
++            raise UserError(_(
++                "No vendor line is selected for award.\n\n"
++                "Mark at least one line as 'Award / Selected Vendor' before submitting."
++            ))
+         if any(not l.vendor_id or (l.quoted_price or 0.0) <= 0.0 for l in selected_lines):
+             raise UserError(_("Every awarded vendor line must have a Vendor and a positive Quoted Unit Price."))
+ 
+@@ -263,26 +266,25 @@ class ContractorComparativeStatement(models.Model):
+             if self.is_sole_source:
+                 if not self.sole_source_reason or len(self.sole_source_reason.strip()) < 15:
+                     raise UserError(_(
+-                        "Sole-Source Exemption Gate:\n\n"
+-                        "A detailed Sole-Source Technical Justification (minimum 15 characters) is mandatory."
++                        "Sole-source technical justification is missing or too short (minimum 15 characters required).\n\n"
++                        "Enter the technical reason in 'Sole-Source Technical Justification' before submitting."
+                     ))
+                 if not self.sole_source_attachment_ids:
+                     raise UserError(_(
+-                        "Sole-Source Exemption Gate:\n\n"
+-                        "You must attach supporting documentation (client directive, manufacturer exclusivity letter) "
+-                        "in 'Sole-Source Justification Documents' before submitting."
++                        "Sole-source supporting documents are missing.\n\n"
++                        "Attach a client directive or manufacturer exclusivity letter "
++                        "under 'Sole-Source Justification Documents' before submitting."
+                     ))
+             elif self.vendor_count < 3:
+                 if not self.fewer_quotes_reason or len(self.fewer_quotes_reason.strip()) < 15:
+                     raise UserError(_(
+-                        "3-Vendor RFQ Compliance Hard-Stop:\n\n"
+-                        "Procurement value (%s %.2f) meets or exceeds the company 3-vendor threshold (%s %.2f).\n\n"
+-                        "A minimum of 3 independent competitive vendor bids is strictly mandatory.\n"
+-                        "Currently, only %d vendor(s) are evaluated.\n\n"
+-                        "To proceed with fewer quotes, provide a documented justification in 'Justification for Fewer Than 3 Quotes'."
++                        "3-vendor competitive bidding is required because the procurement value (%s %.2f) "
++                        "meets or exceeds the threshold (%s %.2f), and only %d vendor(s) are evaluated (minimum 3 required).\n\n"
++                        "Add quotes from at least 3 independent vendors, or enter a documented justification "
++                        "(minimum 15 characters) in 'Justification for Fewer Than 3 Quotes'."
+                     ) % (
+-                        self.currency_id.symbol or '', self.selected_quote_amount,
+-                        self.currency_id.symbol or '', three_vendor_threshold,
++                        self.currency_id.symbol or self.currency_id.name or 'QAR', self.selected_quote_amount,
++                        self.currency_id.symbol or self.currency_id.name or 'QAR', three_vendor_threshold,
+                         self.vendor_count
+                     ))
+ 
+diff --git a/contractor_budget_procurement/models/emergency_purchase.py b/contractor_budget_procurement/models/emergency_purchase.py
+index ee76119..c553139 100644
+--- a/contractor_budget_procurement/models/emergency_purchase.py
++++ b/contractor_budget_procurement/models/emergency_purchase.py
+@@ -88,11 +88,13 @@ class PurchaseOrderEmergency(models.Model):
+         cap = company.emergency_po_cap or 15000.0
+         if self.amount_total > cap:
+             raise UserError(_(
+-                "Emergency Purchase Cap Exceeded Hard-Stop:\n\n"
+-                "Total purchase value (%s %.2f) exceeds the Company Emergency Cap (%s %.2f).\n\n"
+-                "Emergency bypass is prohibited for purchases exceeding this cap. "
+-                "This procurement must follow standard Material Requisition (MR) and Comparative Statement (3-Vendor RFQ) procedures."
+-            ) % (self.currency_id.symbol or '', self.amount_total, self.currency_id.symbol or '', cap))
++                "Emergency purchase total (%s %.2f) exceeds the company emergency limit (%s %.2f).\n\n"
++                "Reduce the amount within the cap, or process this purchase through a standard "
++                "Material Requisition (MR) and Comparative Statement (3-Vendor RFQ)."
++            ) % (
++                self.currency_id.symbol or self.currency_id.name or 'QAR', self.amount_total,
++                self.currency_id.symbol or self.currency_id.name or 'QAR', cap,
++            ))
+ 
+         self.write({
+             'emergency_manager_approved': True,
+diff --git a/contractor_budget_procurement/models/material_requisition.py b/contractor_budget_procurement/models/material_requisition.py
+index e600fea..dc23a8b 100644
+--- a/contractor_budget_procurement/models/material_requisition.py
++++ b/contractor_budget_procurement/models/material_requisition.py
+@@ -241,9 +241,9 @@ class ContractorMaterialRequisition(models.Model):
+         # Mandatory stock verification hard-stop
+         if not self.stock_checked:
+             raise UserError(_(
+-                "Procurement Governance Hard-Stop:\n\n"
+-                "You must verify and check 'Surplus & Central Stock Inspected' before submitting this requisition.\n"
+-                "Central stores and inter-project transfers must be utilized where surplus stock exists."
++                "Central and surplus stock inspection has not been confirmed.\n\n"
++                "Check central stores and project surplus inventory for available stock, "
++                "then tick 'Surplus & Central Stock Inspected' before submitting."
+             ))
+ 
+         # Project Budget Hard-Stop
+@@ -382,12 +382,12 @@ class ContractorMaterialRequisition(models.Model):
+             raise UserError(_("A direct PO can only be generated from an Approved Material Requisition."))
+         if not self.is_below_rfq_threshold:
+             raise UserError(_(
+-                "3-Vendor RFQ Policy Enforced:\n\n"
+-                "MR value (%s %.2f) meets or exceeds the RFQ threshold (%s %.2f).\n"
+-                "Please create a Comparative Statement instead of a direct PO."
++                "Direct PO creation is not allowed because the Material Requisition value (%s %.2f) "
++                "meets or exceeds the 3-vendor RFQ threshold (%s %.2f).\n\n"
++                "Create a Comparative Statement to collect competitive vendor quotes instead of a direct PO."
+             ) % (
+-                self.currency_id.symbol or '', self.total_estimated_amount,
+-                self.currency_id.symbol or '', self.company_id.rfq_three_vendor_threshold or 10000.0,
++                self.currency_id.symbol or self.currency_id.name or 'QAR', self.total_estimated_amount,
++                self.currency_id.symbol or self.currency_id.name or 'QAR', self.company_id.rfq_three_vendor_threshold or 10000.0,
+             ))
+         if not self.preferred_vendor_id:
+             raise UserError(_("Please select a 'Direct PO Vendor (Below Threshold)' before generating the Purchase Order."))
+diff --git a/contractor_budget_procurement/models/project_budget.py b/contractor_budget_procurement/models/project_budget.py
+index 40367ac..556056c 100644
+--- a/contractor_budget_procurement/models/project_budget.py
++++ b/contractor_budget_procurement/models/project_budget.py
+@@ -153,10 +153,9 @@ class ContractorProjectBudget(models.Model):
+         if not budget:
+             project = self.env['project.project'].browse(project_id)
+             raise UserError(_(
+-                "Budget Governance Hard-Stop:\n\n"
+-                "No active Project Master Budget exists for Project '%s'.\n"
+-                "A project budget carrying baseline and VO allocations is strictly mandatory "
+-                "before creating Material Requisitions or Purchase Orders."
++                "No active Project Master Budget exists for Project '%s'.\n\n"
++                "Create and activate a Project Master Budget with baseline allocations "
++                "before raising Material Requisitions or Purchase Orders."
+             ) % project.name)
+ 
+         # Refresh live consumption before evaluating remaining budget
+@@ -175,13 +174,12 @@ class ContractorProjectBudget(models.Model):
+         if requested_amount > remaining:
+             if not budget.override_approved:
+                 project = self.env['project.project'].browse(project_id)
+-                currency = budget.currency_id.symbol or ''
++                currency = budget.currency_id.symbol or budget.currency_id.name or 'QAR'
+                 raise UserError(_(
+-                    "Budget Overrun Hard-Stop Enforced:\n\n"
+-                    "Requested expenditure (%s %.2f) exceeds remaining budget (%s %.2f) "
++                    "Requested amount (%s %.2f) exceeds the remaining budget (%s %.2f) "
+                     "for Project '%s' under Cost Head '%s'.\n\n"
+-                    "Procurement is blocked until an internal budget revision or an approved "
+-                    "management override by a Contractor Manager or Managing Director is executed."
++                    "Submit an Internal Budget Revision to reallocate funds, or request "
++                    "a budget override from a Contractor Manager or Managing Director."
+                 ) % (currency, requested_amount, currency, remaining, project.name, (cost_head or 'General').title()))
+         return True
+ 
+diff --git a/contractor_budget_procurement/models/purchase_and_stock.py b/contractor_budget_procurement/models/purchase_and_stock.py
+index e2baa68..ebb972e 100644
+--- a/contractor_budget_procurement/models/purchase_and_stock.py
++++ b/contractor_budget_procurement/models/purchase_and_stock.py
+@@ -138,8 +138,8 @@ class PurchaseOrder(models.Model):
+             if is_central:
+                 if order.project_id:
+                     raise UserError(_(
+-                        "Central Store Replenishment Hard-Stop:\n\n"
+-                        "Purchase Order '%s' is marked as Central Store Replenishment (No Project) and cannot have a Project Code assigned."
++                        "Purchase Order '%s' is marked as Central Store Replenishment and cannot have a Project Code assigned.\n\n"
++                        "Clear the Project Code, or uncheck 'Central Store Replenishment' if this order is for a specific project."
+                     ) % order.name)
+                 company = order.company_id or self.env.company
+                 wh = order.picking_type_id.warehouse_id if order.picking_type_id else False
+@@ -150,8 +150,8 @@ class PurchaseOrder(models.Model):
+                         wh = central_pt.warehouse_id
+                 if not wh or getattr(wh, 'warehouse_type', False) == 'project_site' or getattr(wh, 'project_id', False):
+                     raise UserError(_(
+-                        "Central Warehouse Hard-Stop:\n\n"
+-                        "Central Store Replenishment PO '%s' cannot deliver to a Project Site Store."
++                        "Central Store Replenishment PO '%s' cannot be delivered to a Project Site Store.\n\n"
++                        "Change 'Deliver To' to a Central Warehouse / Store operation type before confirming."
+                     ) % order.name)
+                 if getattr(wh, 'warehouse_type', False) != 'central':
+                     has_dedicated_central = bool(self.env['stock.warehouse'].search_count([
+@@ -160,43 +160,44 @@ class PurchaseOrder(models.Model):
+                     ], limit=1))
+                     if has_dedicated_central:
+                         raise UserError(_(
+-                            "Central Warehouse Hard-Stop:\n\n"
+-                            "Central Store Replenishment PO '%s' must deliver to a Central Warehouse / Store "
+-                            "('Deliver To' operation type must belong to a warehouse with Contractor Store Type = 'Central Warehouse / Store')."
++                            "Central Store Replenishment PO '%s' must deliver to a Central Warehouse / Store.\n\n"
++                            "Select a 'Deliver To' operation type belonging to a warehouse with Store Type = 'Central Warehouse / Store'."
+                         ) % order.name)
+ 
+             # 1B. MR or Emergency Purchase Hard-Stop (Standard project POs require MR; Emergency requires Manager sign-off)
+             if is_emergency:
+                 if not getattr(order, 'emergency_reason_code', False) or len((getattr(order, 'emergency_explanation', '') or '').strip()) < 15:
+                     raise UserError(_(
+-                        "Emergency Purchase Governance Hard-Stop:\n\n"
+-                        "PO '%s' requires a valid Emergency Classification and Justification (min 15 characters)."
++                        "Emergency PO '%s' is missing a valid Emergency Classification or Justification (minimum 15 characters required).\n\n"
++                        "Select an Emergency Classification and enter at least 15 characters of justification before confirming."
+                     ) % order.name)
+                 if not getattr(order, 'emergency_manager_approved', False):
+                     raise UserError(_(
+-                        "Emergency Purchase Authorization Hard-Stop:\n\n"
+-                        "Emergency PO '%s' cannot be confirmed without prior Contractor Manager authorization "
+-                        "(click 'Authorize Emergency Purchase')."
++                        "Emergency PO '%s' has not been authorized by a Contractor Manager.\n\n"
++                        "Ask a Contractor Manager to click 'Authorize Emergency Purchase' before confirming."
+                     ) % order.name)
+                 cap = order.company_id.emergency_po_cap or 15000.0
+                 if order.amount_total > cap:
+                     raise UserError(_(
+-                        "Emergency Purchase Cap Hard-Stop:\n\n"
+-                        "Emergency PO '%s' (%s %.2f) exceeds the company Emergency Cap (%s %.2f)."
+-                    ) % (order.name, order.currency_id.symbol or '', order.amount_total, order.currency_id.symbol or '', cap))
++                        "Emergency PO '%s' total (%s %.2f) exceeds the company Emergency Cap (%s %.2f).\n\n"
++                        "Reduce the PO amount within the cap, or process the purchase through a standard "
++                        "Material Requisition and Comparative Statement."
++                    ) % (
++                        order.name,
++                        order.currency_id.symbol or order.currency_id.name or 'QAR', order.amount_total,
++                        order.currency_id.symbol or order.currency_id.name or 'QAR', cap,
++                    ))
+             elif not is_central and order.project_id:
+                 if not order.requisition_id:
+                     raise UserError(_(
+-                        "Procurement Governance Hard-Stop:\n\n"
+-                        "Direct confirmation of project Purchase Order '%s' is prohibited.\n\n"
+-                        "All project purchases must originate from an approved Material Requisition (MR) "
+-                        "or be authorized as an Emergency Purchase. Leave Project Code empty for company assets, "
+-                        "company expenses, or Central Store Replenishment orders."
++                        "Project Purchase Order '%s' cannot be confirmed without an approved Material Requisition or Emergency Purchase authorization.\n\n"
++                        "Link an approved Material Requisition, obtain Emergency Purchase authorization, or clear the Project Code "
++                        "if this is a non-project company expense or Central Store Replenishment."
+                     ) % order.name)
+                 if order.requisition_id.state not in ('approved', 'cs_in_progress', 'po_created', 'done'):
+                     raise UserError(_(
+-                        "Procurement Governance Hard-Stop:\n\n"
+-                        "Material Requisition '%s' is in '%s' state and must be approved before confirming PO '%s'."
++                        "Linked Material Requisition '%s' is currently '%s' and must be approved before confirming PO '%s'.\n\n"
++                        "Complete approval of the Material Requisition first, then confirm this Purchase Order."
+                     ) % (order.requisition_id.name, order.requisition_id.state, order.name))
+ 
+             # 2. Executive Threshold Check
+@@ -209,12 +210,11 @@ class PurchaseOrder(models.Model):
+                     })
+                 else:
+                     raise UserError(_(
+-                        "Executive Threshold Hard-Stop:\n\n"
+-                        "PO '%s' value (%s %.2f) meets or exceeds the PO MD Approval Threshold (%s %.2f).\n"
+-                        "Please click 'Request MD Approval' first; Managing Director sign-off is mandatory before confirmation."
++                        "Purchase Order '%s' value (%s %.2f) meets or exceeds the MD approval threshold (%s %.2f).\n\n"
++                        "Click 'Request MD Approval' and obtain Managing Director sign-off before confirming."
+                     ) % (
+-                        order.name, order.currency_id.symbol or '', order.amount_total,
+-                        order.currency_id.symbol or '', order.company_id.po_md_approval_threshold or 50000.0
++                        order.name, order.currency_id.symbol or order.currency_id.name or 'QAR', order.amount_total,
++                        order.currency_id.symbol or order.currency_id.name or 'QAR', order.company_id.po_md_approval_threshold or 50000.0
+                     ))
+ 
+             # 3. Accumulate Budget Request (untaxed, post-discount, company currency, avoiding duplicate MR offsets)
+@@ -654,8 +654,8 @@ class StockPicking(models.Model):
+             if picking.picking_type_code == 'incoming' and not self.env.su:
+                 if not any(self.env.user.has_group(g) for g in grn_allowed_groups):
+                     raise AccessError(_(
+-                        "GRN Governance Hard-Stop:\n\n"
+-                        "Only authorized Storekeepers, Site Engineers, Project Managers, or Managers may validate Goods Receipt Notes."
++                        "You do not have permission to validate Goods Receipt Notes.\n\n"
++                        "Ask an authorized Storekeeper, Site Engineer, Project Manager, or Contractor Manager to validate this receipt."
+                     ))
+             tolerance = picking.company_id.over_delivery_tolerance_pct or 0.0
+             mult = 1.0 + (tolerance / 100.0)
+@@ -667,16 +667,19 @@ class StockPicking(models.Model):
+                 if picking.picking_type_code == 'incoming' and move.product_uom_qty > 0 and (move.quantity + rej_qty) > (move.product_uom_qty * mult):
+                     if not picking.over_delivery_approved:
+                         raise UserError(_(
+-                            "GRN Over-Delivery Hard-Stop Enforced:\n\n"
+-                            "Product '%s' total delivered quantity (accepted %.2f + rejected %.2f) exceeds ordered quantity (%.2f) "
+-                            "beyond the allowable company tolerance (%.1f%%).\n\n"
+-                            "Receipt validation is blocked until authorized by a Contractor Manager."
+-                        ) % (move.product_id.display_name, move.quantity, rej_qty, move.product_uom_qty, tolerance))
++                            "Over-delivery on '%s': total received quantity (accepted %.2f + rejected %.2f = %.2f) "
++                            "exceeds the ordered quantity (%.2f) beyond the %.1f%% tolerance (max allowed: %.2f).\n\n"
++                            "Adjust the received quantities to match the order, or request Contractor Manager over-delivery approval before validating."
++                        ) % (
++                            move.product_id.display_name,
++                            move.quantity, rej_qty, move.quantity + rej_qty,
++                            move.product_uom_qty, tolerance, move.product_uom_qty * mult,
++                        ))
+                 if rej_qty > 0:
+                     if not (move.rejection_reason or '').strip():
+                         raise UserError(_(
+-                            "GRN Rejection Hard-Stop:\n\n"
+-                            "Product '%s' has rejected quantity (%.2f). Please specify the 'Reason for Rejection' before validating."
++                            "Missing rejection reason for '%s' (rejected quantity: %.2f).\n\n"
++                            "Enter the 'Reason for Rejection' on the line before validating the receipt."
+                         ) % (move.product_id.display_name, move.rejected_qty))
+                     if not move.rejection_action:
+                         move.rejection_action = 'return_to_vendor'
+diff --git a/contractor_core/models/executive_approval_inbox.py b/contractor_core/models/executive_approval_inbox.py
+index 52e1e70..ad37d89 100644
+--- a/contractor_core/models/executive_approval_inbox.py
++++ b/contractor_core/models/executive_approval_inbox.py
+@@ -284,7 +284,7 @@ class ContractorApprovalInbox(models.Model):
+                     'partner_id': False,
+                     'company_id': pc.company_id.id,
+                     'amount': 0.0,
+-                    'state_label': _('Period Lock Authorization (%.0f%% gates)') % pct,
++                    'state_label': _('Period Lock Authorization (%.0f%% checklist complete)') % pct,
+                     'submitted_datetime': pending_dt,
+                     'sla_status': self._compute_sla_flag(pending_dt, pc.company_id, 48),
+                 })
+diff --git a/contractor_core/models/governance_mixins.py b/contractor_core/models/governance_mixins.py
+index fa888dc..61a8941 100644
+--- a/contractor_core/models/governance_mixins.py
++++ b/contractor_core/models/governance_mixins.py
+@@ -56,9 +56,8 @@ class ContractorNoDeleteMixin(models.AbstractModel):
+         if not self.env.su:
+             record_desc = self._description or self._name
+             raise UserError(_(
+-                "Deletion of %s records is strictly prohibited by Contractor Platform Governance.\n\n"
+-                "To maintain full auditability and compliance, records cannot be unlinked once created.\n"
+-                "Please use Cancel, Decline, or Withdraw with a documented justification instead."
++                "Record deletion is not allowed for %s records to preserve the audit trail.\n\n"
++                "Use Cancel, Decline, or Withdraw and provide a reason instead."
+             ) % record_desc)
+         return super().unlink()
+ 
+@@ -456,7 +455,7 @@ class ContractorReasonMixin(models.AbstractModel):
+         self.ensure_one()
+         return {
+             'type': 'ir.actions.act_window',
+-            'name': _('Document Governance: %s') % (action_type.title() if action_type else 'Action'),
++            'name': _('Document Action: %s') % (action_type.title() if action_type else 'Action'),
+             'res_model': 'contractor.reason.wizard',
+             'view_mode': 'form',
+             'target': 'new',
+diff --git a/contractor_core/views/reason_wizard_views.xml b/contractor_core/views/reason_wizard_views.xml
+index 78a22e9..75b71d8 100644
+--- a/contractor_core/views/reason_wizard_views.xml
++++ b/contractor_core/views/reason_wizard_views.xml
+@@ -4,10 +4,10 @@
+         <field name="name">contractor.reason.wizard.form</field>
+         <field name="model">contractor.reason.wizard</field>
+         <field name="arch" type="xml">
+-            <form string="Document Governance Action">
++            <form string="Confirm Action">
+                 <sheet>
+                     <div class="alert alert-warning mb-3" role="alert">
+-                        <strong>Mandatory Platform Governance Notice:</strong>
++                        <strong>Reason Required:</strong>
+                         A documented business reason is required before confirming this action. This justification will be logged permanently in the document audit trail.
+                     </div>
+                     <group>
+diff --git a/contractor_core/wizard/reason_wizard.py b/contractor_core/wizard/reason_wizard.py
+index 2950b20..1941c09 100644
+--- a/contractor_core/wizard/reason_wizard.py
++++ b/contractor_core/wizard/reason_wizard.py
+@@ -74,8 +74,8 @@ class ContractorReasonWizard(models.TransientModel):
+         clean_reason = (self.reason or '').strip()
+         if not clean_reason or len(clean_reason) < 5:
+             raise UserError(_(
+-                "A comprehensive explanation (minimum 5 characters) is strictly mandatory "
+-                "to proceed with this action under Contractor Platform Governance."
++                "A written reason of at least 5 characters is required to proceed with this action.\n\n"
++                "Enter a brief explanation in the Reason field and submit again."
+             ))
+ 
+         if not self.res_model or not self.res_id:
+@@ -140,7 +140,7 @@ class ContractorReasonWizard(models.TransientModel):
+             action_label = dict(self._fields['action_type'].selection).get(self.action_type, self.action_type)
+             record.message_post(
+                 body=Markup(_(
+-                    "<p><strong>Governance Action Executed:</strong> %s</p>"
++                    "<p><strong>Action Executed:</strong> %s</p>"
+                     "<p><strong>Executed By:</strong> %s</p>"
+                     "<p><strong>Documented Reason:</strong></p>"
+                     "<blockquote>%s</blockquote>"
+diff --git a/contractor_crm_estimation/models/crm_lead.py b/contractor_crm_estimation/models/crm_lead.py
+index 85f6b30..707a289 100644
+--- a/contractor_crm_estimation/models/crm_lead.py
++++ b/contractor_crm_estimation/models/crm_lead.py
+@@ -173,7 +173,7 @@ class CrmLead(models.Model):
+             body=Markup(_(
+                 "<strong>Lead Reopened:</strong> Contractor pipeline status reset to 'Open Inquiry' "
+                 "(Inactive duration: %d days; reassessment threshold: %d days).<br/>"
+-                "<span class='text-danger'><strong>Governance Notice:</strong> Fresh cost review is strictly mandatory "
++                "<span class='text-danger'><strong>Action Required:</strong> Fresh cost review is mandatory "
+                 "before any new quotation can be submitted for approval.</span>"
+             )) % (elapsed_days, reassess_days),
+             message_type='notification',
+@@ -215,10 +215,8 @@ class CrmLead(models.Model):
+             ) % (self.name, self.contractor_state))
+         if not self.has_completed_site_visit:
+             raise UserError(_(
+-                "Site Visit Upload Gate Enforced:\n\n"
+-                "You cannot create a Cost Estimate or Quotation for Lead '%s'.\n"
+-                "Contractor platform governance strictly requires at least one Site Visit "
+-                "marked as COMPLETED with field observations, measurements, photos, and drawings."
++                "Cannot create a Cost Estimate or Quotation for Lead '%s' because no Site Visit has been completed.\n\n"
++                "Complete at least one Site Visit with observations, field measurements, site photos, and drawings first."
+             ) % self.name)
+ 
+         return {
+diff --git a/contractor_crm_estimation/models/sale_order.py b/contractor_crm_estimation/models/sale_order.py
+index c1b5170..b87164c 100644
+--- a/contractor_crm_estimation/models/sale_order.py
++++ b/contractor_crm_estimation/models/sale_order.py
+@@ -695,31 +695,43 @@ class SaleOrder(models.Model):
+             raise UserError(_("Quotation '%s' can only be submitted from Draft state (current: %s).") % (self.name, self.contractor_quote_state))
+ 
+         if self.total_labour_cost <= 0:
+-            raise UserError(_("Cost Estimation Hard-Stop: Block 1 (Labor Cost) must be greater than zero."))
++            raise UserError(_(
++                "Labor Cost (Block 1) is currently %s %.2f and must be greater than zero.\n\n"
++                "Add labor cost lines in Block 1 before submitting the quotation."
++            ) % (self.currency_id.symbol or self.currency_id.name or 'QAR', self.total_labour_cost))
+         if self.total_material_cost <= 0:
+-            raise UserError(_("Cost Estimation Hard-Stop: Block 2 (Material Cost) must be greater than zero."))
++            raise UserError(_(
++                "Material Cost (Block 2) is currently %s %.2f and must be greater than zero.\n\n"
++                "Add material cost lines in Block 2 before submitting the quotation."
++            ) % (self.currency_id.symbol or self.currency_id.name or 'QAR', self.total_material_cost))
+         if not self.payment_term_id:
+-            raise UserError(_("Commercial Governance Hard-Stop: Payment Terms must be specified before submission."))
++            raise UserError(_(
++                "Payment Terms are not set on this quotation.\n\n"
++                "Select Payment Terms before submitting for approval."
++            ))
+         if self.proposed_quotation_value <= self.total_estimated_cost:
+-            raise UserError(_("Pricing Hard-Stop: Proposed quotation value must exceed consolidated estimated cost."))
++            raise UserError(_(
++                "Proposed quotation value (%s %.2f) must be greater than the consolidated estimated cost (%s %.2f).\n\n"
++                "Increase the proposed quotation price or review your cost breakdown before submitting."
++            ) % (
++                self.currency_id.symbol or self.currency_id.name or 'QAR', self.proposed_quotation_value,
++                self.currency_id.symbol or self.currency_id.name or 'QAR', self.total_estimated_cost,
++            ))
+ 
+         if self.lead_id and self.lead_id.requires_fresh_cost_review:
+             raise UserError(_(
+-                "Fresh Cost Review Hard-Stop:\n\n"
+-                "The source lead was previously lost or placed on hold.\n"
+-                "You must re-verify labor and material rates on the lead and clear the "
+-                "'Requires Fresh Cost Review' flag before submitting."
+-            ))
++                "Lead '%s' was previously lost or placed on hold and requires a fresh cost review.\n\n"
++                "Re-verify labor and material rates on the lead and clear the 'Requires Fresh Cost Review' flag before submitting."
++            ) % self.lead_id.name)
+ 
+         # Margin Threshold Compliance Check
+         min_margin = self.company_id.min_quotation_margin_pct or 15.0
+         if self.effective_margin_pct < min_margin:
+             if not self.margin_override_approved:
+                 raise UserError(_(
+-                    "Margin Governance Hard-Stop:\n\n"
+-                    "The effective quotation margin (%.2f%%) is below the company minimum threshold (%.2f%%).\n"
+-                    "Submission is blocked until a Contractor Manager approves a Margin Override."
+-                ) % (self.effective_margin_pct, min_margin))
++                    "Quotation margin (%.2f%%) is below the company minimum margin (%.2f%%).\n\n"
++                    "Adjust pricing to meet the %.2f%% minimum, or ask a Contractor Manager to approve a Margin Override."
++                ) % (self.effective_margin_pct, min_margin, min_margin))
+ 
+         # Assign original engineer if not set
+         if not self.original_engineer_id:
+@@ -1167,9 +1179,8 @@ class SaleOrder(models.Model):
+             ) % (self.name, self.contractor_quote_state))
+         if not self.acceptance_document_ids:
+             raise UserError(_(
+-                "Customer Acceptance Gate:\n\n"
+-                "You must upload client signed acceptance documents (Signed Quote, LPO, or Contract) "
+-                "before marking this quotation as Accepted."
++                "Client signed acceptance documents are missing.\n\n"
++                "Upload the Signed Quotation, LPO, or Contract under Acceptance Documents before marking this quotation as Accepted."
+             ))
+         if not self.acceptance_doc_type:
+             raise UserError(_("Please select the Acceptance Document Type (e.g. Signed Quote, LPO, Contract)."))
+@@ -1207,9 +1218,8 @@ class SaleOrder(models.Model):
+         # Hard-Stop Acceptance Gate
+         if not self.acceptance_document_ids:
+             raise UserError(_(
+-                "Customer Acceptance Gate Hard-Stop:\n\n"
+-                "Project conversion is strictly blocked until client acceptance documents "
+-                "(Signed Quote, LPO, or Contract) are uploaded."
++                "Cannot convert to a project because client acceptance documents are missing.\n\n"
++                "Upload the Signed Quotation, LPO, or Contract under Acceptance Documents first."
+             ))
+ 
+         # 0. Ensure sales order lines are synchronized with 4-block proposed quotation value
+@@ -1353,16 +1363,14 @@ class SaleOrder(models.Model):
+         for order in remaining:
+             if not order.acceptance_document_ids:
+                 raise UserError(_(
+-                    "Commercial Governance Gate Hard-Stop:\n\n"
+-                    "Confirmation of Quotation '%s' is strictly blocked until client signed acceptance "
+-                    "documents (Signed Quotation, LPO, or Contract) are uploaded in the Acceptance Documents tab."
++                    "Cannot confirm Quotation '%s' without client signed acceptance documents.\n\n"
++                    "Upload the Signed Quotation, LPO, or Contract in the Acceptance Documents tab before confirming."
+                 ) % order.name)
+             if order.contractor_quote_state not in ('accepted', 'converted'):
+                 raise UserError(_(
+-                    "Commercial Governance Gate Hard-Stop:\n\n"
+-                    "Quotation '%s' cannot be confirmed while in '%s' status.\n"
+-                    "It must be reviewed, approved, dispatched, and formally marked as 'Accepted' "
+-                    "with client acceptance documents attached."
++                    "Quotation '%s' cannot be confirmed from '%s' status.\n\n"
++                    "Complete review, approval, client dispatch, and mark the quotation as 'Accepted' "
++                    "with signed acceptance documents attached before confirming."
+                 ) % (order.name, order.contractor_quote_state))
+         return super(SaleOrder, remaining).action_confirm()
+ 
+@@ -1371,10 +1379,8 @@ class SaleOrder(models.Model):
+         for order in self:
+             if not order.acceptance_document_ids:
+                 raise UserError(_(
+-                    "Customer Acceptance Gate Hard-Stop:\n\n"
+-                    "Customer invoice creation is strictly prohibited for Quotation '%s'.\n"
+-                    "Contractor governance mandates verified client acceptance documents (Signed Quote, LPO, or Contract) "
+-                    "before generating customer invoices."
++                    "Cannot generate a customer invoice for Quotation '%s' without client acceptance documents.\n\n"
++                    "Upload the verified Signed Quotation, LPO, or Contract in the Acceptance Documents tab first."
+                 ) % order.name)
+         return super()._create_invoices(final=final, grouped=grouped)
+ 
+diff --git a/contractor_crm_estimation/models/site_visit.py b/contractor_crm_estimation/models/site_visit.py
+index fe42b78..9bd4dc8 100644
+--- a/contractor_crm_estimation/models/site_visit.py
++++ b/contractor_crm_estimation/models/site_visit.py
+@@ -141,23 +141,23 @@ class ContractorSiteVisit(models.Model):
+ 
+         if len(obs) < 5:
+             raise UserError(_(
+-                "Site Visit Upload Gate: Detailed site observations (minimum 5 characters) are mandatory "
+-                "before completing the inspection."
++                "Site observations are missing or too short (minimum 5 characters required).\n\n"
++                "Enter detailed site observations before completing the inspection."
+             ))
+         if len(meas) < 5:
+             raise UserError(_(
+-                "Site Visit Upload Gate: Detailed field measurements and dimensions are mandatory "
+-                "before completing the inspection."
++                "Field measurements and dimensions are missing or too short (minimum 5 characters required).\n\n"
++                "Enter field measurements before completing the inspection."
+             ))
+         if not self.photo_ids:
+             raise UserError(_(
+-                "Site Visit Upload Gate: At least one site photograph must be uploaded "
+-                "before this visit can be marked as completed."
++                "No site photographs are attached.\n\n"
++                "Upload at least one site photograph before marking this visit as completed."
+             ))
+         if not self.drawing_ids:
+             raise UserError(_(
+-                "Site Visit Upload Gate: At least one architectural drawing, CAD plan, or field sketch "
+-                "must be uploaded before this visit can be marked as completed."
++                "No architectural drawing, CAD plan, or field sketch is attached.\n\n"
++                "Upload at least one drawing or sketch before marking this visit as completed."
+             ))
+ 
+         self.write({
+diff --git a/contractor_crm_estimation/models/variation_order.py b/contractor_crm_estimation/models/variation_order.py
+index 28ae39a..9171b49 100644
+--- a/contractor_crm_estimation/models/variation_order.py
++++ b/contractor_crm_estimation/models/variation_order.py
+@@ -292,7 +292,10 @@ class ContractorVariationOrder(models.Model):
+         self.ensure_one()
+         self._ensure_state('draft', _("submit variation order"))
+         if self.total_estimated_cost <= 0:
+-            raise UserError(_("Variation Order Submission Gate: Consolidated VO cost must be greater than zero."))
++            raise UserError(_(
++                "Consolidated Variation Order cost (%s %.2f) must be greater than zero.\n\n"
++                "Add labor or material cost lines before submitting this Variation Order."
++            ) % (self.currency_id.symbol or self.currency_id.name or 'QAR', self.total_estimated_cost))
+ 
+         company = self.company_id or self.env.company
+         md_threshold = company.vo_md_approval_threshold or 50000.0
+@@ -415,9 +418,8 @@ class ContractorVariationOrder(models.Model):
+         self._ensure_state(('manager_approved', 'md_approved', 'sent_to_client'), _("mark as client accepted"))
+         if not self.client_acceptance_attachment_ids:
+             raise UserError(_(
+-                "Client Acceptance Gate Hard-Stop:\n\n"
+-                "You must upload client signed acceptance documents (Signed VO Form, LPO, or Contract Addendum) "
+-                "before marking this Variation Order as Client Accepted."
++                "Client signed acceptance documents are missing.\n\n"
++                "Upload the Signed VO Form, LPO, or Contract Addendum before marking this Variation Order as Client Accepted."
+             ))
+         self.with_context(bypass_state_lock=True).write({
+             'state': 'client_accepted',
+@@ -440,8 +442,8 @@ class ContractorVariationOrder(models.Model):
+         self._ensure_state(('manager_approved', 'md_approved', 'sent_to_client', 'client_accepted'), _("integrate variation order"))
+         if not self.client_acceptance_attachment_ids:
+             raise UserError(_(
+-                "Hard-Stop Integration Gate:\n\n"
+-                "Cannot integrate into budget or billing until client acceptance documents are uploaded."
++                "Cannot integrate this Variation Order into project budget or billing without client acceptance documents.\n\n"
++                "Upload the Signed VO Form, LPO, or Contract Addendum in the Client Acceptance tab first."
+             ))
+ 
+         budget = self.project_id.budget_ids.filtered(lambda b: getattr(b, 'is_active', True))[:1] or self.project_id.budget_ids[:1]
+diff --git a/contractor_crm_estimation/views/crm_lead_views.xml b/contractor_crm_estimation/views/crm_lead_views.xml
+index d8e59e2..e1a57ef 100644
+--- a/contractor_crm_estimation/views/crm_lead_views.xml
++++ b/contractor_crm_estimation/views/crm_lead_views.xml
+@@ -87,7 +87,7 @@
+                     This lead was previously closed or placed on hold. Labor and material rates must be re-validated before submitting quotations.
+                 </div>
+                 <div class="alert alert-warning mb-0" role="alert" invisible="has_completed_site_visit or contractor_state in ('won', 'lost', 'declined')">
+-                    <strong>Site Visit Upload Gate Active:</strong>
++                    <strong>Completed Site Visit Required:</strong>
+                     At least one Site Visit must be marked as <b>Completed</b> with field observations, measurements, photos, and drawings before a Cost Estimate can be generated.
+                 </div>
+             </xpath>
+diff --git a/contractor_crm_estimation/views/negotiation_wizard_views.xml b/contractor_crm_estimation/views/negotiation_wizard_views.xml
+index 08a9d8a..461db82 100644
+--- a/contractor_crm_estimation/views/negotiation_wizard_views.xml
++++ b/contractor_crm_estimation/views/negotiation_wizard_views.xml
+@@ -7,7 +7,7 @@
+             <form string="Client Negotiation &amp; Scope Revision">
+                 <sheet>
+                     <div class="alert alert-info mb-3" role="alert">
+-                        <strong>Negotiation Governance Rule:</strong>
++                        <strong>Version Control Notice:</strong>
+                         Logging client negotiations will automatically archive the current estimate into an immutable version snapshot (v2, v3...), attach the client's correspondence, and route the revised quote back for Contractor Manager review.
+                     </div>
+                     <group>
+diff --git a/contractor_crm_estimation/views/site_visit_views.xml b/contractor_crm_estimation/views/site_visit_views.xml
+index 476eacd..b813249 100644
+--- a/contractor_crm_estimation/views/site_visit_views.xml
++++ b/contractor_crm_estimation/views/site_visit_views.xml
+@@ -57,9 +57,9 @@
+                                        readonly="state != 'draft'"/>
+                             </group>
+                         </page>
+-                        <page string="Mandatory Site Uploads (Gate)" name="page_uploads">
++                        <page string="Required Site Uploads" name="page_uploads">
+                             <div class="alert alert-info py-2" role="alert">
+-                                <strong>Platform Upload Gate Requirement:</strong>
++                                <strong>Required Attachments:</strong>
+                                 Both site photographs and CAD/sketches are mandatory before completing the inspection to unlock cost estimation.
+                             </div>
+                             <group>
+diff --git a/contractor_crm_estimation/views/variation_order_views.xml b/contractor_crm_estimation/views/variation_order_views.xml
+index 7f9e5d5..1b89af4 100644
+--- a/contractor_crm_estimation/views/variation_order_views.xml
++++ b/contractor_crm_estimation/views/variation_order_views.xml
+@@ -68,9 +68,9 @@
+                 </header>
+                 <sheet>
+                     <div class="alert alert-danger py-2 mb-2" role="alert" invisible="not requires_md_approval or state not in ('submitted', 'draft')">
+-                        <strong>Executive Governance Gate:</strong>
++                        <strong>MD Approval Required:</strong>
+                         This Variation Order exceeds the company MD threshold or cumulative contract trigger ratio (Cumulative Ratio: <field name="cumulative_vo_ratio" class="oe_inline"/>%).
+-                        Managing Director approval is strictly required.
++                        Managing Director approval is required.
+                     </div>
+ 
+                     <div class="oe_title">
+@@ -217,11 +217,11 @@
+                             </div>
+                         </page>
+ 
+-                        <page string="Client Acceptance Gate" name="page_vo_acceptance"
++                        <page string="Client Acceptance" name="page_vo_acceptance"
+                               groups="contractor_core.group_contractor_sales_admin,contractor_core.group_contractor_project_manager,contractor_core.group_contractor_manager">
+                             <div class="alert alert-warning py-2 mb-2" role="alert">
+-                                <strong>Integration Gate Hard-Stop:</strong>
+-                                Budget integration into the project master budget is strictly blocked until client signed acceptance documents (Signed VO form, LPO, Addendum) are attached below.
++                                <strong>Client Acceptance Required:</strong>
++                                Budget integration into the project master budget is blocked until client signed acceptance documents (Signed VO form, LPO, Addendum) are attached below.
+                             </div>
+                             <group>
+                                 <field name="client_acceptance_ref" readonly="state == 'integrated'"/>
+diff --git a/contractor_finance/models/ap_and_payments.py b/contractor_finance/models/ap_and_payments.py
+index d448295..d1dad1d 100644
+--- a/contractor_finance/models/ap_and_payments.py
++++ b/contractor_finance/models/ap_and_payments.py
+@@ -337,10 +337,9 @@ class AccountMoveThreeWayMatch(models.Model):
+         for move in self:
+             if move.move_type == 'in_invoice' and move.is_match_hold:
+                 raise UserError(_(
+-                    "3-Way Match Governance Hard-Stop:\n\n"
+-                    "Vendor Bill '%s' cannot be posted or queued for payment.\n\n"
+-                    "The bill has an active 3-Way Match Exception Hold:\n%s\n\n"
+-                    "Quantities or rates must match PO/GRN records or be formally cleared by Senior Management."
++                    "Vendor Bill '%s' cannot be posted or paid because of an active 3-Way Match exception: %s.\n\n"
++                    "Reconcile bill quantities and unit prices against the PO and GRN, "
++                    "or obtain Senior Accountant / Management clearance."
+                 ) % (move.name or 'Draft Bill', move.match_exception_reason or 'Quantity / Price Variance'))
+         return super().action_post()
+ 
+@@ -450,9 +449,8 @@ class AccountPaymentMakerChecker(models.Model):
+ 
+         if self.prepared_by_id and self.env.user.id == self.prepared_by_id.id:
+             raise UserError(_(
+-                "Segregation of Duties Hard-Stop:\n\n"
+-                "The user who prepared this payment (%s) cannot also approve it.\n"
+-                "A distinct Contractor Manager must review and authorize the disbursement."
++                "Segregation of duties violation: the preparer (%s) cannot approve their own payment.\n\n"
++                "Have a different Contractor Manager review and approve this payment."
+             ) % self.prepared_by_id.name)
+ 
+         self.write({
+@@ -566,12 +564,11 @@ class AccountPaymentMakerChecker(models.Model):
+         for payment in self:
+             if payment.payment_type == 'outbound' and payment.payment_workflow_state != 'released':
+                 raise UserError(_(
+-                    "3-Step Payment Maker-Checker Hard-Stop:\n\n"
+-                    "Outbound Payment '%s' cannot be posted directly.\n"
+-                    "It must proceed through the 3 mandatory gates:\n"
++                    "Outbound Payment '%s' cannot be posted directly until all 3 approval steps are completed:\n"
+                     "1. Preparation (Accountant)\n"
+-                    "2. Approval (Manager, distinct from preparer)\n"
+-                    "3. Release (Authorized Releaser)"
++                    "2. Approval (Contractor Manager, different from preparer)\n"
++                    "3. Release (Authorized Releaser)\n\n"
++                    "Follow the payment workflow buttons in sequence before posting."
+                 ) % (payment.name or 'Draft Payment'))
+         return super().action_post()
+ 
+diff --git a/contractor_finance/models/bank_reconciliation.py b/contractor_finance/models/bank_reconciliation.py
+index 166e680..2132cfc 100644
+--- a/contractor_finance/models/bank_reconciliation.py
++++ b/contractor_finance/models/bank_reconciliation.py
+@@ -244,17 +244,15 @@ class ContractorBankReconciliation(models.Model):
+ 
+         if self.prepared_by_id and self.env.user.id == self.prepared_by_id.id:
+             raise UserError(_(
+-                "Segregation of Duties Hard-Stop:\n\n"
+-                "The user who prepared this reconciliation (%s) cannot also review and certify it.\n"
+-                "A distinct Senior Accountant or Manager must independently audit the statement."
++                "Segregation of duties violation: the preparer (%s) cannot certify their own bank reconciliation.\n\n"
++                "Have a different Senior Accountant or Contractor Manager independently review and certify this statement."
+             ) % self.prepared_by_id.name)
+ 
+         if not self.is_balanced and abs(self.reconciled_difference) > 0.01:
+             raise UserError(_(
+-                "Bank Reconciliation Variance Hard-Stop:\n\n"
+-                "Cannot certify reconciliation with an outstanding variance of %s %.2f.\n"
+-                "All items must be matched or an authorized adjustment posted before sign-off."
+-            ) % (self.currency_id.symbol or '', self.reconciled_difference))
++                "Cannot certify bank reconciliation with an unresolved variance of %s %.2f (allowed: 0.00).\n\n"
++                "Match all unreconciled bank items or post an authorized adjustment entry before certifying."
++            ) % (self.currency_id.symbol or self.currency_id.name or 'QAR', self.reconciled_difference))
+ 
+         self.write({
+             'state': 'approved',
+diff --git a/contractor_finance/models/period_close_and_audit.py b/contractor_finance/models/period_close_and_audit.py
+index 06acfc4..44ac79f 100644
+--- a/contractor_finance/models/period_close_and_audit.py
++++ b/contractor_finance/models/period_close_and_audit.py
+@@ -487,10 +487,9 @@ class ContractorPeriodClose(models.Model):
+             clean_cf = (self.carry_forward_reason or '').strip()
+             if len(clean_cf) < 15:
+                 raise UserError(_(
+-                    "Period Close Governance Hard-Stop:\n\n"
+-                    "Cannot lock accounting period '%s'.\n"
+-                    "Checklist is currently %.1f%% complete (Gates are outstanding).\n\n"
+-                    "To lock with pending gates, a documented 'Management Carry-Forward & Exception Justification' (minimum 15 characters) is strictly mandatory."
++                    "Cannot lock accounting period '%s' because the close checklist is %.1f%% complete with pending items.\n\n"
++                    "Clear all remaining checklist items, or enter a documented justification (minimum 15 characters) "
++                    "in 'Management Carry-Forward & Exception Justification' to lock with exceptions."
+                 ) % (self.name, self.completion_percentage))
+             self.carry_forward_authorized_by_id = self.env.user.id
+ 
+@@ -560,10 +559,8 @@ class ContractorPeriodClose(models.Model):
+         ], limit=1)
+         if locked_period:
+             raise ValidationError(_(
+-                "Locked Accounting Period Hard-Stop:\n\n"
+-                "Posting date %s falls within locked accounting period '%s' (%s to %s).\n"
+-                "Financial postings into closed periods are strictly prohibited. "
+-                "Reopen the period with documented Manager authorization first."
++                "Posting date %s falls inside locked accounting period '%s' (%s to %s).\n\n"
++                "Use a posting date in an open period, or ask a Contractor Manager to reopen the period with a documented reason."
+             ) % (target_date, locked_period.name, locked_period.date_start, locked_period.date_end))
+         return True
+ 
+@@ -584,9 +581,8 @@ class ContractorPeriodClose(models.Model):
+             )
+             if not is_valid_reopen:
+                 raise UserError(_(
+-                    "Locked Accounting Period Hard-Stop:\n\n"
+-                    "Modifications to locked accounting period records are strictly prohibited. "
+-                    "Use 'Reopen Accounting Period' with Manager justification first."
++                    "Locked accounting period records cannot be edited directly.\n\n"
++                    "Click 'Reopen Accounting Period' with Contractor Manager authorization before making changes."
+                 ))
+         return super().write(vals)
+ 
+@@ -743,8 +739,8 @@ class ContractorAuditQuery(models.Model):
+             raise UserError(_("Audit query must have Management Responded status before it can be closed."))
+         if self.has_audit_adjustment and not self.md_approved:
+             raise UserError(_(
+-                "Hard-Stop: Material audit adjustments require Managing Director authorization "
+-                "before closing this audit query."
++                "Material audit adjustments require Managing Director approval before this audit query can be closed.\n\n"
++                "Obtain Managing Director approval on the adjustment, then close the audit query."
+             ))
+         self.write({'status': 'closed'})
+         self.message_post(
+diff --git a/contractor_finance/models/petty_cash_loans_provisions.py b/contractor_finance/models/petty_cash_loans_provisions.py
+index 3c98112..43bd5d0 100644
+--- a/contractor_finance/models/petty_cash_loans_provisions.py
++++ b/contractor_finance/models/petty_cash_loans_provisions.py
+@@ -284,7 +284,10 @@ class ContractorPettyCashVoucher(models.Model):
+         if not (self.env.su or self.env.user.has_group('contractor_core.group_contractor_site_engineer') or self.env.user.has_group('contractor_core.group_contractor_accountant')):
+             raise AccessError(_("Access Denied: Only Site Engineers, Project Managers, Accountants, or Managers can approve petty cash vouchers."))
+         if not self.receipt_attachment_ids:
+-            raise UserError(_("Receipt Attachment Hard-Stop: A scanned receipt or vendor bill attachment is strictly mandatory."))
++            raise UserError(_(
++                "A scanned receipt or vendor bill attachment is required to approve this petty cash voucher.\n\n"
++                "Attach the receipt under Receipt Attachments and click Approve again."
++            ))
+         self.with_context(bypass_state_lock=True).write({
+             'state': 'approved',
+             'approved_by_id': self.env.user.id,
+@@ -296,12 +299,11 @@ class ContractorPettyCashVoucher(models.Model):
+         self._ensure_state(('draft', 'approved'), _("disburse petty cash voucher"))
+         if self.amount > self.float_id.current_balance:
+             raise UserError(_(
+-                "Petty Cash Balance Hard-Stop:\n\n"
+-                "Voucher amount (%s %.2f) exceeds remaining float balance (%s %.2f).\n"
+-                "Please request a float replenishment before making this disbursement."
++                "Voucher amount (%s %.2f) exceeds the remaining petty cash float balance (%s %.2f).\n\n"
++                "Request and complete a float replenishment before disbursing this voucher."
+             ) % (
+-                self.currency_id.symbol or '', self.amount,
+-                self.currency_id.symbol or '', self.float_id.current_balance
++                self.currency_id.symbol or self.currency_id.name or 'QAR', self.amount,
++                self.currency_id.symbol or self.currency_id.name or 'QAR', self.float_id.current_balance
+             ))
+ 
+         vals = {'state': 'paid'}
+@@ -451,9 +453,8 @@ class ContractorPettyCashCount(models.Model):
+         for rec in self:
+             if rec.counted_by_id and rec.custodian_id and rec.counted_by_id == rec.custodian_id:
+                 raise ValidationError(_(
+-                    "Internal Audit Hard-Stop:\n\n"
+-                    "The surprise count auditor (%s) cannot be the float custodian.\n"
+-                    "Surprise counts must be conducted independently by an external auditor, Senior Accountant, or Manager."
++                    "Segregation of duties violation: the float custodian (%s) cannot perform the surprise cash count.\n\n"
++                    "Assign an independent auditor, Senior Accountant, or Contractor Manager to perform the count."
+                 ) % rec.custodian_id.name)
+ 
+     @api.depends('physical_cash_counted', 'expected_cash_balance')
+@@ -755,8 +756,8 @@ class ContractorLoanFacility(models.Model):
+             for rec in self:
+                 if rec.state in ('md_approved', 'active', 'closed'):
+                     raise UserError(_(
+-                        "Loan Governance Hard-Stop:\n\n"
+-                        "Material loan terms on facility '%s' cannot be modified after MD approval without Managing Director authorization."
++                        "Material loan terms on facility '%s' cannot be changed after Managing Director approval.\n\n"
++                        "Ask the Managing Director to review and apply any changes to approved loan terms."
+                     ) % rec.name)
+         return super().write(vals)
+ 
+@@ -1266,9 +1267,8 @@ class AccountAccountCOAGovernance(models.Model):
+         if 'cost_head_category' in vals or 'is_project_cost_head' in vals:
+             if not (self.env.su or self.env.user.has_group('contractor_core.group_contractor_md')):
+                 raise UserError(_(
+-                    "COA Governance Hard-Stop:\n\n"
+-                    "Modifying project cost-head account mappings requires Managing Director authorization.\n"
+-                    "Contact Finance Leadership to reclassify chart of account cost mappings."
++                    "Changing project cost-head mappings on the Chart of Accounts requires Managing Director authorization.\n\n"
++                    "Ask the Managing Director to approve and update this account mapping."
+                 ))
+             for acc in self:
+                 old_val = acc.cost_head_category
+diff --git a/contractor_finance/models/retention_register.py b/contractor_finance/models/retention_register.py
+index e36b609..9cdce74 100644
+--- a/contractor_finance/models/retention_register.py
++++ b/contractor_finance/models/retention_register.py
+@@ -451,9 +451,8 @@ class ContractorRetentionRegister(models.Model):
+         self.ensure_one()
+         if not self.snags_rectified_confirmed:
+             raise UserError(_(
+-                "Snag Rectification Governance Hard-Stop:\n\n"
+-                "Retention release blocked. Project Manager snag rectification has not been certified for project '%s'.\n"
+-                "All outstanding defect items must be completed before release authorization."
++                "Retention release for Project '%s' cannot be authorized until snag rectification is certified.\n\n"
++                "Have the Project Manager confirm all snag list items are resolved and certify snag clearance first."
+             ) % self.project_id.name)
+ 
+         threshold = self.company_id.po_md_approval_threshold or 50000.0
+diff --git a/contractor_finance/models/revenue_wip.py b/contractor_finance/models/revenue_wip.py
+index 465f827..84506f5 100644
+--- a/contractor_finance/models/revenue_wip.py
++++ b/contractor_finance/models/revenue_wip.py
+@@ -276,7 +276,10 @@ class ContractorProjectWIPSchedule(models.Model):
+             raise UserError(_("Certified physical progress percentage must be between 0.0% and 100.0%."))
+ 
+         if self.progress_calculation_basis == 'certified_milestone' and not self.milestone_certificate_ids:
+-            raise UserError(_("Milestone Certificate Hard-Stop: An uploaded IPC or consultant certificate attachment is mandatory."))
++            raise UserError(_(
++                "Certified milestone revenue recognition requires a supporting IPC or consultant certificate.\n\n"
++                "Upload the signed IPC or consultant certificate under Milestone Certificates before proceeding."
++            ))
+ 
+         self.state = 'submitted'
+         self.message_post(
+diff --git a/contractor_finance/models/rpt_and_partner_accounts.py b/contractor_finance/models/rpt_and_partner_accounts.py
+index d86540a..a01f865 100644
+--- a/contractor_finance/models/rpt_and_partner_accounts.py
++++ b/contractor_finance/models/rpt_and_partner_accounts.py
+@@ -173,12 +173,12 @@ class AccountMoveRPTExtension(models.Model):
+                 amount = abs(move.amount_total_signed or move.amount_total)
+                 if amount >= threshold and not move.rpt_manager_approved:
+                     raise UserError(_(
+-                        "Related Party Governance Hard-Stop:\n\n"
+-                        "Transaction with '%s' is categorized as a Material Related Party Transaction (%s %.2f >= Threshold %s %.2f).\n\n"
+-                        "Posting is blocked until formal Management / Board RPT Approval is recorded."
++                        "Material Related Party Transaction with '%s' (%s %.2f >= materiality threshold %s %.2f) requires prior approval.\n\n"
++                        "Record formal Management / Board RPT Approval on this entry before posting."
+                     ) % (
+-                        move.partner_id.name, move.currency_id.symbol or '', amount,
+-                        move.currency_id.symbol or '', threshold
++                        move.partner_id.name,
++                        move.currency_id.symbol or move.currency_id.name or 'QAR', amount,
++                        move.currency_id.symbol or move.currency_id.name or 'QAR', threshold
+                     ))
+                 if not move.is_arms_length:
+                     justification = (move.arms_length_deviation_justification or '').strip()
+diff --git a/contractor_hrms/models/contractor_payroll.py b/contractor_hrms/models/contractor_payroll.py
+index 398cb38..541885d 100644
+--- a/contractor_hrms/models/contractor_payroll.py
++++ b/contractor_hrms/models/contractor_payroll.py
+@@ -968,16 +968,16 @@ class ContractorTempWageSettlement(models.Model):
+             )
+             if already_settled:
+                 raise UserError(_(
+-                    "Duplicate Settlement Hard-Stop: One or more site attendance shifts were already settled in '%s'."
++                    "Duplicate temporary worker settlement: one or more attendance shifts were already settled in '%s'.\n\n"
++                    "Remove the already-settled shifts from this batch before releasing."
+                 ) % already_settled[0].temp_settlement_id.name)
+ 
+         # Check tool clearance for released workers BEFORE creating/posting any JE
+         for line in self.line_ids:
+             if line.is_released_worker and line.employee_id.assigned_tool_count > 0:
+                 raise UserError(_(
+-                    "Tool Custody Clearance Hard-Stop:\n\n"
+-                    "Cannot release temporary worker '%s' because %d tool(s) remain assigned in field custody.\n"
+-                    "All tools must be returned or assessed for deduction before worker release."
++                    "Cannot release temporary worker '%s' while %d tool(s) remain in custody.\n\n"
++                    "Return all assigned tools to stores or record a tool deduction before releasing the worker."
+                 ) % (line.employee_id.name, line.employee_id.assigned_tool_count))
+ 
+         # Clear DCP accruals first to eliminate P&L double-entry; book only unaccrued variance to expense
+@@ -1640,16 +1640,14 @@ class AccountMoveAgencyReconciliation(models.Model):
+                 if recons:
+                     rec = recons[0]
+                     raise UserError(_(
+-                        "Manpower Agency Invoice Hard-Stop:\n\n"
+-                        "Vendor Bill '%s' cannot be posted or released for payment.\n\n"
+-                        "An unresolved discrepancy exists in Manpower Agency Reconciliation '%s'.\n"
++                        "Vendor Bill '%s' cannot be posted due to an unresolved discrepancy in Manpower Agency Reconciliation '%s'.\n\n"
+                         "ERP Site Hours: %.2f hrs (Provisional Cost: %s %.2f)\n"
+                         "Agency Invoiced: %.2f hrs (Amount: %s %.2f)\n\n"
+-                        "Posting is blocked until the discrepancy is formally resolved with documented credit notes."
++                        "Resolve the reconciliation variance and record any required credit notes before posting."
+                     ) % (
+                         move.name or 'Draft Bill', rec.name,
+-                        rec.erp_total_hours, move.currency_id.symbol or '', rec.erp_total_provisional_cost,
+-                        rec.agency_invoiced_hours, move.currency_id.symbol or '', rec.agency_invoiced_amount
++                        rec.erp_total_hours, move.currency_id.symbol or move.currency_id.name or 'QAR', rec.erp_total_provisional_cost,
++                        rec.agency_invoiced_hours, move.currency_id.symbol or move.currency_id.name or 'QAR', rec.agency_invoiced_amount
+                     ))
+         return super().action_post()
+ 
+diff --git a/contractor_hrms/models/employee_exit_settlement.py b/contractor_hrms/models/employee_exit_settlement.py
+index 4ad0cc2..7397d33 100644
+--- a/contractor_hrms/models/employee_exit_settlement.py
++++ b/contractor_hrms/models/employee_exit_settlement.py
+@@ -318,10 +318,8 @@ class ContractorEmployeeExit(models.Model):
+             if exit_rec.state in ('accountant_approved', 'released'):
+                 if exit_rec.tool_clearance_status == 'unreturned':
+                     raise ValidationError(_(
+-                        "Tool Clearance Governance Hard-Stop:\n\n"
+-                        "Cannot approve or release final exit settlement.\n"
+-                        "Operative '%s' has %d unreturned tool(s) in field custody.\n\n"
+-                        "All tools must be returned to stores or an approved Management Tool Exception must be authorized."
++                        "Cannot approve or release final exit settlement for '%s' while %d tool(s) remain unreturned.\n\n"
++                        "Check all tools back into stores, or obtain a Manager Tool Clearance Exception."
+                     ) % (exit_rec.employee_id.name, exit_rec.unreturned_tool_count))
+ 
+     @api.model_create_multi
+@@ -432,8 +430,8 @@ class ContractorEmployeeExit(models.Model):
+         self._compute_tool_clearance()
+         if self.tool_clearance_status == 'unreturned':
+             raise UserError(_(
+-                "Tool Clearance Hard-Stop:\n\n"
+-                "Audit approval blocked. Operative '%s' has %d unreturned tool(s) in custody."
++                "Audit approval blocked: '%s' still has %d unreturned tool(s) in custody.\n\n"
++                "Return all tools to stores or obtain a Manager Tool Clearance Exception before approving."
+             ) % (self.employee_id.name, self.unreturned_tool_count))
+ 
+         self.write({
+@@ -540,8 +538,8 @@ class ContractorEmployeeExit(models.Model):
+         self._compute_tool_clearance()
+         if self.tool_clearance_status == 'unreturned':
+             raise UserError(_(
+-                "Tool Clearance Hard-Stop:\n\n"
+-                "Settlement release blocked. Operative '%s' has %d unreturned tool(s) in custody."
++                "Settlement release blocked: '%s' still has %d unreturned tool(s) in custody.\n\n"
++                "Return all tools to stores or obtain a Manager Tool Clearance Exception before releasing payout."
+             ) % (self.employee_id.name, self.unreturned_tool_count))
+ 
+         # 1. Post Accounting Entry if payout > 0
+diff --git a/contractor_hrms/models/hr_employee.py b/contractor_hrms/models/hr_employee.py
+index a4703e1..aafa8c7 100644
+--- a/contractor_hrms/models/hr_employee.py
++++ b/contractor_hrms/models/hr_employee.py
+@@ -274,9 +274,8 @@ class HrEmployee(models.Model):
+             for emp in self:
+                 if emp.assigned_tool_count > 0:
+                     raise UserError(_(
+-                        "Tool Custody Clearance Hard-Stop:\n\n"
+-                        "Cannot archive employee '%s' while %d tool(s) remain assigned in custody.\n"
+-                        "Return all tools or process a Manager-approved exit settlement override first."
++                        "Cannot archive employee '%s' while %d tool(s) remain assigned in custody.\n\n"
++                        "Return all assigned tools to stores, or process a Manager-approved exit settlement override first."
+                     ) % (emp.name, emp.assigned_tool_count))
+ 
+         if ('workforce_category' in vals or 'worker_category' in vals) and not self.env.su and not self.env.context.get('allow_reclassification'):
+diff --git a/contractor_hrms/models/leave_and_tickets.py b/contractor_hrms/models/leave_and_tickets.py
+index 6d3baea..65f6e7b 100644
+--- a/contractor_hrms/models/leave_and_tickets.py
++++ b/contractor_hrms/models/leave_and_tickets.py
+@@ -70,10 +70,8 @@ class HrLeaveContractor(models.Model):
+         for leave in self:
+             if leave.employee_id and leave.employee_id.workforce_category != 'permanent':
+                 raise ValidationError(_(
+-                    "Leave Governance Hard-Stop:\n\n"
+-                    "Formal leave requests in ERP are strictly restricted to Permanent in-house staff.\n"
+-                    "Operative '%s' is categorized as '%s'.\n"
+-                    "Temporary workers are paid on daily site hours logged; Manpower supply personnel are administered through their supply agency."
++                    "ERP leave requests are only available for Permanent in-house staff; '%s' is categorized as '%s'.\n\n"
++                    "Log daily site attendance for Temporary workers, or coordinate leave through the supply agency for Manpower personnel."
+                 ) % (leave.employee_id.name, dict(self.env['hr.employee']._fields['workforce_category'].selection).get(leave.employee_id.workforce_category)))
+ 
+     @api.depends('employee_id', 'work_entry_type_id')
+@@ -119,8 +117,8 @@ class HrLeaveContractor(models.Model):
+         for leave in self:
+             if leave.is_critical_project_period and not leave.pm_acknowledged_by_id:
+                 raise UserError(_(
+-                    "Project Milestone Hard-Stop:\n\n"
+-                    "This leave falls in a critical project period. Project Manager acknowledgement is strictly mandatory before approval."
++                    "This leave overlaps a critical project period and requires Project Manager acknowledgement.\n\n"
++                    "Have the Project Manager record their acknowledgement on this leave request before validating."
+                 ))
+         res = super()._action_validate(check_state=check_state)
+         # Automatically mark draft site attendance lines overlapping approved leave dates as On Leave
+@@ -646,9 +644,8 @@ class ContractorTicketAllowanceRequest(models.Model):
+         if self.is_early_release:
+             if not self.manager_override_reason or len(self.manager_override_reason.strip()) < 15:
+                 raise UserError(_(
+-                    "Early Cycle Ticket Release Hard-Stop:\n\n"
+-                    "Employee is not yet contractually due for ticket allowance (Due: %s).\n"
+-                    "A documented Manager Early Payout Justification (minimum 15 characters) is mandatory."
++                    "Air ticket allowance is not due until %s.\n\n"
++                    "Wait until the due date, or enter a Manager Early Payout Justification (minimum 15 characters) to authorize an early release."
+                 ) % self.next_ticket_due_date)
+         self.write({
+             'state': 'hr_prepared',
+diff --git a/contractor_hrms/views/contractor_payroll_views.xml b/contractor_hrms/views/contractor_payroll_views.xml
+index a100473..4a078ee 100644
+--- a/contractor_hrms/views/contractor_payroll_views.xml
++++ b/contractor_hrms/views/contractor_payroll_views.xml
+@@ -387,7 +387,7 @@
+                     </div>
+                     <div class="alert alert-danger" role="alert" invisible="not has_variance">
+                         <strong>Discrepancy Detected:</strong> Agency Invoiced values mismatch ERP site attendance records.
+-                        Vendor Bill payment is blocked by system governance until this reconciliation is resolved.
++                        Vendor Bill posting and payment are blocked until this discrepancy is resolved.
+                     </div>
+ 
+                     <div class="oe_title">
+diff --git a/contractor_hrms/views/employee_exit_views.xml b/contractor_hrms/views/employee_exit_views.xml
+index deef4ac..e220920 100644
+--- a/contractor_hrms/views/employee_exit_views.xml
++++ b/contractor_hrms/views/employee_exit_views.xml
+@@ -56,7 +56,7 @@
+                 <sheet>
+                     <!-- Tool Clearance Hard-Stop Banner -->
+                     <div class="alert alert-danger" role="alert" invisible="tool_clearance_status != 'unreturned'">
+-                        <strong>Tool Custody Clearance Hard-Stop:</strong> Operative has outstanding tools in field custody.
++                        <strong>Tool Clearance Required:</strong> Operative has outstanding tools in field custody.
+                         Settlement audit and final payout release are blocked until all tools are checked back into stores or a Manager Tool Clearance Exception is authorized.
+                     </div>
+ 
+diff --git a/contractor_site_ops/models/daily_cost_posting.py b/contractor_site_ops/models/daily_cost_posting.py
+index d9df674..7dc10e6 100644
+--- a/contractor_site_ops/models/daily_cost_posting.py
++++ b/contractor_site_ops/models/daily_cost_posting.py
+@@ -173,10 +173,8 @@ class ContractorDailyCostPosting(models.Model):
+                 )
+                 if not has_source:
+                     raise UserError(_(
+-                        "Cost Accounting Governance Hard-Stop:\n\n"
+-                        "Manual creation of lump-sum Daily Cost Postings is prohibited.\n\n"
+-                        "All project operational costs must be automatically generated from approved site documentation "
+-                        "(Site Attendance, Material Consumption, or Subcontractor Work Logs)."
++                        "Manual lump-sum Daily Cost Postings cannot be created without source records.\n\n"
++                        "Generate daily costs from approved Site Attendance, Material Consumption, or Subcontractor Work Logs."
+                     ))
+ 
+         return super().create(vals_list)
+@@ -191,9 +189,8 @@ class ContractorDailyCostPosting(models.Model):
+         if posted_recs and not set(vals.keys()).issubset(allowed_meta_fields):
+             if vals != {'state': 'correction_requested'}:
+                 raise UserError(_(
+-                    "Immutable Posted Record Hard-Stop:\n\n"
+-                    "Posted Daily Cost Postings cannot be modified directly. "
+-                    "Use 'Flag Correction to PM' to request site rectification."
++                    "Posted Daily Cost Postings cannot be edited directly.\n\n"
++                    "Click 'Flag Correction to PM' to request a site-level correction."
+                 ))
+         # Prevent manual modification of site calculated figures by Accounts
+         if not self.env.su and ('line_ids' in vals or 'grand_total_cost' in vals):
+diff --git a/contractor_site_ops/models/daily_progress_report.py b/contractor_site_ops/models/daily_progress_report.py
+index 6bc064d..bf8ea13 100644
+--- a/contractor_site_ops/models/daily_progress_report.py
++++ b/contractor_site_ops/models/daily_progress_report.py
+@@ -257,11 +257,9 @@ class ContractorDailyProgressReport(models.Model):
+ 
+             if not prior_dpr and not dpr.missing_prior_dpr_override:
+                 raise ValidationError(_(
+-                    "DPR Continuity Governance Hard-Stop:\n\n"
+-                    "No submitted or approved DPR exists for Project '%s' on previous working day (%s).\n\n"
+-                    "Daily Progress Reports must maintain an unbroken daily operational chain.\n"
+-                    "Submission is blocked unless a 'Missing Prior DPR Override' is authorized by a Contractor Project Manager."
+-                ) % (dpr.project_id.name, prev_working_day))
++                    "Missing prior working day DPR for Project '%s' on %s.\n\n"
++                    "Submit the missing DPR for %s first, or ask a Contractor Project Manager to authorize a 'Missing Prior DPR Override'."
++                ) % (dpr.project_id.name, prev_working_day, prev_working_day))
+ 
+     @api.model_create_multi
+     def create(self, vals_list):
+diff --git a/contractor_site_ops/models/site_entry_lock_mixin.py b/contractor_site_ops/models/site_entry_lock_mixin.py
+index 0807ce7..0861301 100644
+--- a/contractor_site_ops/models/site_entry_lock_mixin.py
++++ b/contractor_site_ops/models/site_entry_lock_mixin.py
+@@ -151,10 +151,9 @@ class ContractorSiteLockMixin(models.AbstractModel):
+                     elapsed = (now - work_day_end_utc).total_seconds() / 3600.0
+                     if elapsed > lock_hours and not self.env.su:
+                         raise UserError(_(
+-                            "48-Hour Site Entry Lock Enforced:\n\n"
+-                            "Creating a site record for retroactive date '%s' is prohibited because more than "
+-                            "%d hours have passed since the work date ended (%s).\n\n"
+-                            "Late entries require Project Manager authorization."
++                            "Site entry window closed: creating a record for '%s' is blocked because more than "
++                            "%d hours have passed since the work day ended (%s).\n\n"
++                            "Request Project Manager authorization for a late entry."
+                         ) % (target_date, lock_hours, local_end.strftime('%Y-%m-%d %H:%M')))
+         return super().create(vals_list)
+ 
+@@ -182,10 +181,8 @@ class ContractorSiteLockMixin(models.AbstractModel):
+                     company = getattr(rec, 'company_id', None) or self.env.company
+                     lock_hours = company.site_entry_lock_hours or 48
+                     raise UserError(_(
+-                        "48-Hour Site Entry Lock Enforced:\n\n"
+-                        "This operational site record for date '%s' is locked.\n"
+-                        "More than %d hours have elapsed since the operational cutoff.\n\n"
+-                        "Edits are strictly blocked unless a Late Amendment is authorized by the Project Manager with documented justification."
++                        "Record for '%s' is locked because more than %d hours have passed since the work-day cutoff.\n\n"
++                        "Request Project Manager Late Amendment authorization with a documented justification before editing."
+                     ) % (rec._get_lock_date(), lock_hours))
+ 
+         return super().write(vals)
+diff --git a/contractor_site_ops/models/site_material_consumption.py b/contractor_site_ops/models/site_material_consumption.py
+index 362772c..d255ce0 100644
+--- a/contractor_site_ops/models/site_material_consumption.py
++++ b/contractor_site_ops/models/site_material_consumption.py
+@@ -193,9 +193,8 @@ class ContractorSiteConsumption(models.Model):
+         if self.variance_flagged:
+             if not self.reconciliation_notes or len(self.reconciliation_notes.strip()) < 15:
+                 raise UserError(_(
+-                    "Storekeeper Material Reconciliation Hard-Stop:\n\n"
+-                    "One or more material lines exceed store-issued quantities beyond the allowable tolerance (%.1f%%).\n\n"
+-                    "Documented investigation findings (minimum 15 characters) in 'Reconciliation Notes' are mandatory before closing reconciliation."
++                    "One or more material lines exceed store-issued quantities beyond the %.1f%% tolerance.\n\n"
++                    "Enter investigation findings (minimum 15 characters) in 'Reconciliation Notes' before closing reconciliation."
+                 ) % tolerance)
+ 
+         self.with_context(bypass_state_lock=True).write({
+diff --git a/contractor_site_ops/models/site_staff_schedule.py b/contractor_site_ops/models/site_staff_schedule.py
+index 6cbf0b3..21f3543 100644
+--- a/contractor_site_ops/models/site_staff_schedule.py
++++ b/contractor_site_ops/models/site_staff_schedule.py
+@@ -707,9 +707,8 @@ class ContractorSiteScheduleLine(models.Model):
+                 job_name = line.job_title_id.name or _('Operative')
+                 if conflict.project_id.id != line.project_id.id:
+                     raise ValidationError(_(
+-                        "Site Staff Double-Booking Hard-Stop:\n\n"
+-                        "Operative '%s' (%s) is already scheduled on Project '%s' for deployment date '%s'.\n\n"
+-                        "An employee cannot be scheduled across multiple project sites on the same working day."
++                        "Double-booking conflict: '%s' (%s) is already scheduled on Project '%s' for %s.\n\n"
++                        "Remove or reassign the conflicting shift so the operative is scheduled on only one project site per day."
+                     ) % (line.employee_id.name, job_name, conflict.project_id.name, line.schedule_date))
+                 raise ValidationError(_(
+                     "Duplicate Schedule Entry:\n\n"
+diff --git a/contractor_site_ops/views/site_work_and_issues_views.xml b/contractor_site_ops/views/site_work_and_issues_views.xml
+index 460bd38..b092f50 100644
+--- a/contractor_site_ops/views/site_work_and_issues_views.xml
++++ b/contractor_site_ops/views/site_work_and_issues_views.xml
+@@ -60,9 +60,9 @@
+                     </div>
+ 
+                     <div class="alert alert-info py-2 mb-3" role="alert">
+-                        <strong>Progress Certification Governance:</strong>
++                        <strong>Progress Certification Notice:</strong>
+                         PM certification here logs physical output for daily project cost accruals only.
+-                        Subcontractor invoice processing and disbursement remain strictly subject to formal contract milestone certificates.
++                        Subcontractor invoice processing and disbursement remain subject to formal contract milestone certificates.
+                     </div>
+ 
+                     <div class="oe_title">
+diff --git a/maxwell_custom/report/maxwell_report_templates.xml b/maxwell_custom/report/maxwell_report_templates.xml
+index 675d082..aa75507 100644
+--- a/maxwell_custom/report/maxwell_report_templates.xml
++++ b/maxwell_custom/report/maxwell_report_templates.xml
+@@ -538,13 +538,13 @@
+              t-att-data-oe-model="o._name"
+              t-att-data-oe-id="o.id"
+              t-att-data-oe-lang="o.env.context.get('lang')"
+-             style="font-family: Arial, 'Liberation Sans', Helvetica, sans-serif; color: #000000; background-color: #ffffff; font-size: 11px; padding: 0; margin: 0;">
++             style="font-family: Arial, 'Liberation Sans', Helvetica, sans-serif; color: #000000; background-color: #ffffff; font-size: 13px; padding: 0; margin: 0;">
+ 
+             <!-- Continuous left/right vertical rails connecting Terms & Conditions to the footer signature box -->
+             <div class="maxwell-po-page-rails">&#160;</div>
+ 
+             <!-- Top Header, Supplier/PO Info, 3-Column Strip -->
+-            <table class="o_ignore_layout_styling maxwell-po-table" style="width: 100%; border-collapse: collapse; margin: 0; font-size: 11px;">
++            <table class="o_ignore_layout_styling maxwell-po-table" style="width: 100%; border-collapse: collapse; margin: 0; font-size: 13px;">
+                 <colgroup>
+                     <col style="width: 26%;"/>
+                     <col style="width: 24%;"/>
+@@ -554,7 +554,7 @@
+                 <tbody>
+                     <!-- Title Banner -->
+                     <tr>
+-                        <td colspan="4" style="background-color: #efefef; text-align: center; font-weight: bold; font-size: 19px; padding: 6px 8px; letter-spacing: 0.4px;">
++                        <td colspan="4" style="background-color: #efefef; text-align: center; font-weight: bold; font-size: 21px; padding: 6px 8px; letter-spacing: 0.4px;">
+                             <span t-out="doc_title"/>
+                         </td>
+                     </tr>
+@@ -627,7 +627,7 @@
+             </table>
+ 
+             <!-- 8-Column Line Items & Totals Table (top border 0 so borders stay 1px flush) -->
+-            <table class="o_ignore_layout_styling maxwell-po-table" style="width: 100%; border-collapse: collapse; margin: 0; font-size: 10.5px;">
++            <table class="o_ignore_layout_styling maxwell-po-table" style="width: 100%; border-collapse: collapse; margin: 0; font-size: 12.5px;">
+                 <colgroup>
+                     <col style="width: 5%;"/>
+                     <col style="width: 41%;"/>
+@@ -756,16 +756,16 @@
+             </table>
+ 
+             <!-- Bottom Box: Terms & Conditions -->
+-            <div style="border-left: 1px solid #000000; border-right: 1px solid #000000; border-bottom: 1px solid #000000; border-top: 0 none; padding: 6px 10px 8px 10px; page-break-inside: avoid; font-size: 11px; min-height: 54px;">
++            <div style="border-left: 1px solid #000000; border-right: 1px solid #000000; border-bottom: 1px solid #000000; border-top: 0 none; padding: 6px 10px 8px 10px; page-break-inside: avoid; font-size: 13px; min-height: 54px;">
+                 <div style="margin-bottom: 4px;">Terms &amp; Conditions:-</div>
+-                <div t-if="o.note and not is_html_empty(o.note)" t-field="o.note" style="font-size: 10.5px; line-height: 1.35;"/>
++                <div t-if="o.note and not is_html_empty(o.note)" t-field="o.note" style="font-size: 12.5px; line-height: 1.35;"/>
+             </div>
+         </div>
+ 
+         <!-- REPEATING PAGE FOOTER (Signatures & Note shown only on the last page) -->
+         <div class="footer maxwell-report-footer maxwell-po-footer">
+-            <div class="maxwell-po-lastpage-only" style="border: 1px solid #000000; padding: 8px 10px 6px 10px; margin-bottom: 4px; font-family: Arial, 'Liberation Sans', Helvetica, sans-serif; font-size: 11px; color: #000000;">
+-                <table class="o_ignore_layout_styling maxwell-po-sig-table" style="width: 100%; border-collapse: collapse; border: 0 none !important; margin: 4px 0 10px 0; font-size: 11px;">
++            <div class="maxwell-po-lastpage-only" style="border: 1px solid #000000; padding: 8px 10px 6px 10px; margin-bottom: 4px; font-family: Arial, 'Liberation Sans', Helvetica, sans-serif; font-size: 13px; color: #000000;">
++                <table class="o_ignore_layout_styling maxwell-po-sig-table" style="width: 100%; border-collapse: collapse; border: 0 none !important; margin: 4px 0 10px 0; font-size: 13px;">
+                     <tbody style="border: 0 none !important;">
+                         <tr style="border: 0 none !important;">
+                             <td style="width: 33.3%; border: 0 none !important; text-align: center; vertical-align: top;">
+@@ -787,11 +787,11 @@
+                     </tbody>
+                 </table>
+ 
+-                <div style="font-size: 10.5px; padding-left: 4px;">
++                <div style="font-size: 12.5px; padding-left: 4px;">
+                     Note: Please acknowledge your acceptance by returning copy of PO signed by the authorised signatory with Company stamp
+                 </div>
+             </div>
+-            <div style="text-align: right; font-size: 10px; color: #444444; margin-bottom: 2px; font-family: Arial, 'Liberation Sans', Helvetica, sans-serif;">
++            <div style="text-align: right; font-size: 12px; color: #444444; margin-bottom: 2px; font-family: Arial, 'Liberation Sans', Helvetica, sans-serif;">
+                 Page <span class="page"/> / <span class="topage"/>
+             </div>
+             <div class="maxwell-footer-banner" t-out="company._get_maxwell_footer_html()"/>

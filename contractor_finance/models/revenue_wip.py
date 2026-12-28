@@ -276,7 +276,10 @@ class ContractorProjectWIPSchedule(models.Model):
             raise UserError(_("Certified physical progress percentage must be between 0.0% and 100.0%."))
 
         if self.progress_calculation_basis == 'certified_milestone' and not self.milestone_certificate_ids:
-            raise UserError(_("Milestone Certificate Hard-Stop: An uploaded IPC or consultant certificate attachment is mandatory."))
+            raise UserError(_(
+                "Certified milestone revenue recognition requires a supporting IPC or consultant certificate.\n\n"
+                "Upload the signed IPC or consultant certificate under Milestone Certificates before proceeding."
+            ))
 
         self.state = 'submitted'
         self.message_post(

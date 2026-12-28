@@ -387,7 +387,7 @@
                     </div>
                     <div class="alert alert-danger" role="alert" invisible="not has_variance">
                         <strong>Discrepancy Detected:</strong> Agency Invoiced values mismatch ERP site attendance records.
-                        Vendor Bill payment is blocked by system governance until this reconciliation is resolved.
+                        Vendor Bill posting and payment are blocked until this discrepancy is resolved.
                     </div>
 
                     <div class="oe_title">

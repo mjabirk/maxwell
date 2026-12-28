@@ -70,10 +70,8 @@ class HrLeaveContractor(models.Model):
         for leave in self:
             if leave.employee_id and leave.employee_id.workforce_category != 'permanent':
                 raise ValidationError(_(
-                    "Leave Governance Hard-Stop:\n\n"
-                    "Formal leave requests in ERP are strictly restricted to Permanent in-house staff.\n"
-                    "Operative '%s' is categorized as '%s'.\n"
-                    "Temporary workers are paid on daily site hours logged; Manpower supply personnel are administered through their supply agency."
+                    "ERP leave requests are only available for Permanent in-house staff; '%s' is categorized as '%s'.\n\n"
+                    "Log daily site attendance for Temporary workers, or coordinate leave through the supply agency for Manpower personnel."
                 ) % (leave.employee_id.name, dict(self.env['hr.employee']._fields['workforce_category'].selection).get(leave.employee_id.workforce_category)))
 
     @api.depends('employee_id', 'work_entry_type_id')
@@ -119,8 +117,8 @@ class HrLeaveContractor(models.Model):
         for leave in self:
             if leave.is_critical_project_period and not leave.pm_acknowledged_by_id:
                 raise UserError(_(
-                    "Project Milestone Hard-Stop:\n\n"
-                    "This leave falls in a critical project period. Project Manager acknowledgement is strictly mandatory before approval."
+                    "This leave overlaps a critical project period and requires Project Manager acknowledgement.\n\n"
+                    "Have the Project Manager record their acknowledgement on this leave request before validating."
                 ))
         res = super()._action_validate(check_state=check_state)
         # Automatically mark draft site attendance lines overlapping approved leave dates as On Leave
@@ -646,9 +644,8 @@ class ContractorTicketAllowanceRequest(models.Model):
         if self.is_early_release:
             if not self.manager_override_reason or len(self.manager_override_reason.strip()) < 15:
                 raise UserError(_(
-                    "Early Cycle Ticket Release Hard-Stop:\n\n"
-                    "Employee is not yet contractually due for ticket allowance (Due: %s).\n"
-                    "A documented Manager Early Payout Justification (minimum 15 characters) is mandatory."
+                    "Air ticket allowance is not due until %s.\n\n"
+                    "Wait until the due date, or enter a Manager Early Payout Justification (minimum 15 characters) to authorize an early release."
                 ) % self.next_ticket_due_date)
         self.write({
             'state': 'hr_prepared',

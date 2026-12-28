@@ -173,7 +173,7 @@ class CrmLead(models.Model):
             body=Markup(_(
                 "<strong>Lead Reopened:</strong> Contractor pipeline status reset to 'Open Inquiry' "
                 "(Inactive duration: %d days; reassessment threshold: %d days).<br/>"
-                "<span class='text-danger'><strong>Governance Notice:</strong> Fresh cost review is strictly mandatory "
+                "<span class='text-danger'><strong>Action Required:</strong> Fresh cost review is mandatory "
                 "before any new quotation can be submitted for approval.</span>"
             )) % (elapsed_days, reassess_days),
             message_type='notification',
@@ -215,10 +215,8 @@ class CrmLead(models.Model):
             ) % (self.name, self.contractor_state))
         if not self.has_completed_site_visit:
             raise UserError(_(
-                "Site Visit Upload Gate Enforced:\n\n"
-                "You cannot create a Cost Estimate or Quotation for Lead '%s'.\n"
-                "Contractor platform governance strictly requires at least one Site Visit "
-                "marked as COMPLETED with field observations, measurements, photos, and drawings."
+                "Cannot create a Cost Estimate or Quotation for Lead '%s' because no Site Visit has been completed.\n\n"
+                "Complete at least one Site Visit with observations, field measurements, site photos, and drawings first."
             ) % self.name)
 
         return {
